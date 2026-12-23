@@ -1,0 +1,80 @@
+# HoloRay — RayTK-style raymarching for Resolume
+
+Started 2026-12-23 (Joshua: "the ultimate glsl raymarching shader transformer…
+recreating raytk basically for resolume" + "make the ui and controls and presets
+super easy to attain and control and dial in").
+
+## What RayTK actually is (docs: t3kt.github.io/raytk, github.com/t3kt/raytk)
+- Every operator (ROP) is a typed GLSL function definition: return type
+  (`Sdf` / `float` / `vec4` / `Ray` / `Light`), coordinate type
+  (`vec3` / `vec2` / `float`), plus context + exposed variables.
+- 17 categories: Camera, Combine, Convert, Custom, Field, Filter, Function,
+  Light, Material, Output, Pattern, Post, Sdf, Sdf2d, Time, Utility, Volume.
+- Regular ROPs output a definition table describing themselves + inputs.
+  The Output ROP (`raymarchRender3d`) collects the network, generates ONE
+  shader + uniforms, runs it in a GLSL TOP. Scene fn is called per march
+  step, camera fn per pixel, light/material fns on surface hit.
+- License CC BY 4.0 — architecture can be learned from; public copy stays in
+  Joshua's own terms (standing rule, no "X meets Y").
+
+## The Resolume translation (the actual design decision)
+Resolume has no network editor and FFGL params are a flat list, so 1:1 inside
+Resolume is impossible. Split it:
+1. **Studio** (authoring + compiler): chain/node UI, live preview, presets,
+   macros. Lives standalone first; later a HoloMapper Studio node family.
+2. **Runtime** (in Resolume): the compiled single shader.
+   - Export A: ISF `.fs` — native Resolume, named knobs, clip texture input.
+   - Export B: HoloMultiLoader pack (`image.glsl`) — uniform-float knob
+     harvesting, buffers/feedback available, iChannel1 = clip.
+   - Export C (later): FFGL plugin that hot-loads a scene file and exposes
+     harvested knobs — only worth it if ISF/loader limits bite.
+3. **Transformer both ways**: graph → GLSL (done v0), and pasted Shadertoy /
+   raw GLSL → a Custom operator node with harvested uniforms (v2), so any
+   existing shader becomes a node in the chain.
+
+## UI law (Joshua, 2026-12-23)
+Presets one tap. Six macro dials (FORM / WARP / FUSION / COLOR / CAMERA /
+GLOW) move whole parameter families — that's how you "dial in" live.
+Fine controls exist but folded into sections, one open at a time, with
+−/+ steppers and tap-value-to-reset. Randomize + Mutate + 4 save slots.
+Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
+
+## v0 shipped (index.html, this folder)
+- Operators: 10 SDFs (sphere, box, boxFrame, torus, cylinder, capsule,
+  octahedron, gyroid, mandelbulb, plane), 8 filters (twist, bend, rotate,
+  mirror, repeat, onion, displace), 5 combines (union, smoothUnion,
+  subtract, smoothSubtract, intersect), basicMat + clip-texture material,
+  orbit lookAt camera, point light, soft shadow, AO, glow/fog.
+- Two SDF branches, each with its own filter chain, combined, materialised.
+- 6 presets, 6 macros, randomize/mutate, 4 localStorage slots.
+- Exports ISF + loader GLSL from the same compiler; 23 named knobs.
+- Verified: JS syntax, 400 shape/filter/combine combos generate clean GLSL,
+  ISF header JSON parses (24 inputs). NOT render-verified: sandbox Chromium
+  is policy-blocked on this VM; Joshua's phone/Resolume is the proof.
+
+## Roadmap tiers
+- **v1 operators**: fields (wave/noise/voronoi driving displacement + color),
+  assignColor/assignUV, radialClone/gridClone as first-class, elongate,
+  knife, rounding, multiLight, modularMat pieces (diffuse/spec/fresnel/AO
+  as separate contributors), background operator, post (bloom-ish glow pass
+  via loader buffers).
+- **v2 transformer**: paste GLSL/Shadertoy → Custom SDF/field/material node,
+  uniform harvesting, coordinate/time/texture convention rewriting,
+  hg_sdf + iq primitive library import.
+- **v3 graph**: true node editor (multi-branch trees, shared subgraphs,
+  variables like RayTK's exposed vars), scene file format (.hray JSON),
+  HoloMapper Studio integration, FFGL hot-load runtime if needed.
+- **Performance**: step budget per operator, bounding-sphere early-outs,
+  render-scale knob, quality presets (live / pretty) as one tap.
+
+## v0.2 (2026-12-23, his asks)
+- 🎲 Shape 2 only: re-rolls branch B (shape/warp/size/offset or gate spacing
+  in travel, hue) without touching the rest of the look.
+- Camera modes: Orbit / Tunnel / Box Travel, segmented control under preview.
+  Tunnel: Shape A's z=0 slice extruded as a shell = tube profile; Shape B
+  repeats down the corridor as gates/ribs (GateGap knob). Box Travel: square
+  profile forced, Shape B = frame ribs. Headlight shading, banked camera.
+- Turning modes: Straight / Sway / Spiral / Hard Turns (value-noise path,
+  corridor bends, camera follows + banks). TravelSpeed/TurnAmt/GateGap are
+  exported knobs; CAMERA macro drives speed + turn amount. 3 travel presets.
+  Full randomize now sometimes lands in travel mode.
