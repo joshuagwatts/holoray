@@ -42,9 +42,10 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  font-size:11.5px;line-height:1.5;color:#c9d4e8}
 .slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
 </style></head><body>
-<header><h1><b>HoloRay</b> <span class="sub">v0.4</span></h1>
+<header><h1><b>HoloRay</b> <span class="sub">v0.5</span></h1>
 <div class="sub">raymarch instrument → Resolume · drag preview to orbit<br>
 versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--acc)">latest</a> ·
+<a href="https://joshuagwatts.github.io/holoray/v0.5/" style="color:var(--mut)">v0.5</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.4/" style="color:var(--mut)">v0.4</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.3/" style="color:var(--mut)">v0.3</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.2/" style="color:var(--mut)">v0.2</a> ·
@@ -69,7 +70,17 @@ versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--a
 
 <h2>Your slots</h2>
 <div class="slotrow" id="slots"></div>
-<div class="sub" style="margin-top:6px">Tap a slot to load it. Turn on Save, then tap a slot to store the current look there.</div>
+<div class="sub" style="margin-top:6px">Tap a slot to load it. Turn on Save, then tap a slot to store the current look there. Slots carry across versions.</div>
+<div class="row" style="margin-top:10px">
+ <button class="big" id="shareLook">🔗 Share this look</button>
+ <button class="big" id="copySlots">📋 Copy my slots</button>
+</div>
+<details style="margin-top:10px"><summary>Restore slots from a paste</summary><div class="sec">
+ <textarea id="slotPaste" rows="4" placeholder="Paste copied slots here"
+  style="width:100%;background:#0e0e14;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px"></textarea>
+ <div class="row" style="margin-top:8px"><button class="big" id="restoreSlots">Restore into slots</button></div>
+ <div class="sub" id="slotMsg" style="margin-top:6px"></div>
+</div></details>
 
 <h2>Fine controls</h2>
 <details><summary>Shape A <span id="sumA"></span></summary><div class="sec">
@@ -519,6 +530,34 @@ function refreshSlots(){
   };box.append(b);}
 }
 refreshSlots();
+/* ===== share / backup: looks travel as links or one paste ===== */
+function encodeLook(d){return btoa(unescape(encodeURIComponent(JSON.stringify(d))))
+ .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function decodeLook(t){t=t.replace(/-/g,"+").replace(/_/g,"/");
+ while(t.length%4)t+="=";return JSON.parse(decodeURIComponent(escape(atob(t))));}
+function currentLook(){return {state:{...state},vals:{...vals},macroVals:{...macroVals}};}
+function applyLook(d){if(!d||!d.state)return false;
+ Object.assign(state,d.state);Object.assign(vals,d.vals||{});
+ Object.assign(macroVals,d.macroVals||{});
+ syncMacros();syncFine();refreshChips();recompile();return true;}
+async function copyText(t,btn,label){
+ try{await navigator.clipboard.writeText(t);}
+ catch(e){const ta=$("slotPaste");ta.value=t;ta.select();document.execCommand("copy");}
+ const old=btn.textContent;btn.textContent=label;setTimeout(()=>btn.textContent=old,1800);}
+$("shareLook").onclick=e=>{
+ const url="https://joshuagwatts.github.io/holoray/#look="+encodeLook(currentLook());
+ history.replaceState(null,"","#look="+encodeLook(currentLook()));
+ copyText(url,e.target,"Link copied ✓");};
+$("copySlots").onclick=e=>{
+ const slots=[1,2,3,4].map(i=>slotData(i));
+ copyText(JSON.stringify({holoraySlots:slots}),e.target,"Slots copied ✓ paste to Muse");};
+$("restoreSlots").onclick=()=>{
+ try{const d=JSON.parse($("slotPaste").value);
+  const slots=d.holoraySlots||d;
+  if(!Array.isArray(slots))throw new Error("not slots");
+  slots.forEach((sl,i)=>{if(sl)localStorage.setItem("holoray-slot"+(i+1),JSON.stringify(sl));});
+  refreshSlots();$("slotMsg").textContent="Restored ✓";
+ }catch(err){$("slotMsg").textContent="That paste didn't parse — copy the slots again and retry.";}};
 /* ===== WebGL preview ===== */
 const canvas=$("gl"),gl=canvas.getContext("webgl",{antialias:false});
 let prog=null,locs={},start=performance.now();
@@ -578,7 +617,14 @@ $("dlISF").onclick=()=>download("HoloRay_"+state.shapeA+".fs",buildGLSL("isf"));
 $("dlLoader").onclick=()=>download("image.glsl",buildGLSL("loader"));
 $("copyGLSL").onclick=async e=>{await navigator.clipboard.writeText(buildGLSL("isf"));
  e.target.textContent="Copied ✓";setTimeout(()=>e.target.textContent="Copy GLSL",1500);};
-applyPreset(PRESETS[0][1]);
-document.querySelector("#presets button").classList.add("on");
+let sharedLook=null;
+try{const m=location.hash.match(/#look=([A-Za-z0-9_-]+)/);
+ if(m)sharedLook=decodeLook(m[1]);}catch(e){}
+if(sharedLook&&applyLook(sharedLook)){
+ document.querySelectorAll("#presets button").forEach(x=>x.classList.remove("on"));
+}else{
+ applyPreset(PRESETS[0][1]);
+ document.querySelector("#presets button").classList.add("on");
+}
 requestAnimationFrame(frame);
 </script></body></html>

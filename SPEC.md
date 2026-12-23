@@ -113,3 +113,12 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
   remains the continuous extruded tube — the two modes are now distinct.
 - 🎲 Shape 1 only dice added (room/profile re-roll). + Sphere rooms,
   Octahedron rooms, Bulb caves presets. Frozen at /v0.4/.
+
+## v0.5 (2026-12-23, his ask: remember/store his slot looks)
+- Slots are localStorage on his phone (per-origin, carry across versions);
+  Muse cannot read them directly. Bridge: "Share this look" copies a
+  #look=<base64url state+vals+macros> link that loads that exact look;
+  "Copy my slots" copies all 4 slots as one JSON paste; Restore accepts
+  that paste back. When Joshua pastes slots/links in chat, bake them into
+  the app as named presets (his looks) + store the JSON in the repo
+  (looks.json) so they survive phone/browser changes. Frozen at /v0.5/.
