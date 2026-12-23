@@ -76,7 +76,7 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  <div class="chips" id="chipsShapeB"></div>
  <div class="sub">Its warp</div><div class="chips" id="chipsFilterB"></div>
  <div class="sub">Combine</div><div class="chips" id="chipsCombine"></div>
- <div data-params="SizeB,ParamB,OffsetBX,OffsetBY,FilterAmtB,CombineK"></div></div></details>
+ <div data-params="SizeB,ParamB,OffsetBX,OffsetBY,FilterAmtB,CombineK,Aperture,GateGap"></div></div></details>
 <details><summary>Material <span id="sumMat"></span></summary><div class="sec">
  <div class="chips" id="chipsMat"></div>
  <div data-params="HueA,HueB,Spec,Fresnel,Glow"></div></div></details>
@@ -111,7 +111,7 @@ const PARAMS=[ // name,label,default,min,max
  ["LightAngle","Light angle",0.8,-3.14,3.14],["Exposure","Exposure",1.12,0.3,2.5],
  ["Steps","Quality steps",96,24,160],["Shadow","Shadow 0/1",1,0,1],
  ["TravelSpeed","Travel speed",0.8,0,3],["TurnAmt","Turn amount",0.7,0,1.6],
- ["GateGap","Gate spacing",3.2,1.2,7]];
+ ["GateGap","Gate spacing",3.2,1.2,7],["Aperture","Gate opening",0.55,0,1.6]];
 const CAMMODES=["orbit","tunnel","boxTravel"];
 const TURNMODES=["straight","sway","spiral","turns"];
 const state={shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"sphere",
@@ -182,7 +182,12 @@ function mapSceneGLSL(){
   ?`sdBox(vec3(q.xy,0.0),vec3(SizeA*1.35,SizeA*1.35,1.0))`
   :`sdfA(vec3(q.xy,0.0))`;
  const gates=state.branchB
-  ?`vec3 g=q;g.z=mod(p.z,GateGap)-GateGap*0.5;${combineGLSL("d","sdfB(g)")}`
+  ?`vec3 g=q;g.z=mod(p.z,GateGap)-GateGap*0.5;
+ float dg=sdfB(g);
+ float hole=Aperture-length(g.xy);
+ float hh=clamp(0.5+0.5*(dg-hole)/max(CombineK,0.05),0.0,1.0);
+ dg=mix(hole,dg,hh)+max(CombineK,0.05)*hh*(1.0-hh);
+ ${combineGLSL("d","dg")}`
   :`return vec2(d,0.0);`;
  return `${pathGLSL()}
 vec2 mapScene(vec3 p){
@@ -296,7 +301,7 @@ vec3 render(vec2 frag){
 const MACROS=[
  ["FORM",v=>{vals.SizeA=0.55+v*1.1;vals.ParamA=v*0.85;vals.SizeB=0.4+v*0.9;}],
  ["WARP",v=>{vals.FilterAmtA=(v-0.5)*2.4;vals.Filter2AmtA=(v-0.5)*1.2;vals.FilterAmtB=(v-0.5)*1.6;}],
- ["FUSION",v=>{vals.CombineK=0.05+v*1.0;vals.OffsetBX=1.7-v*1.7;}],
+ ["FUSION",v=>{vals.CombineK=0.05+v*1.0;vals.OffsetBX=1.7-v*1.7;vals.Aperture=0.2+v*0.75;}],
  ["COLOR",v=>{vals.HueA=v;vals.HueB=(v+0.38)%1;}],
  ["CAMERA",v=>{vals.CamDist=6.2-v*3.4;vals.OrbitSpeed=(v-0.5)*0.7;vals.Focal=1.1+v*0.9;
    vals.TravelSpeed=0.15+v*1.9;vals.TurnAmt=v*1.25;}],
@@ -306,38 +311,46 @@ const macroVals={};MACROS.forEach(m=>macroVals[m[0]]=0.5);
 /* ===== presets ===== */
 const PRESETS=[
  ["Twisted frame",{shapeA:"boxFrame",filterA1:"twist",filterA2:"none",branchB:false,matMode:0,
-   macros:{FORM:.45,WARP:.72,COLOR:.58,CAMERA:.5,GLOW:.45},vals:{SizeA:1,ParamA:.35,HueA:.58,HueB:.96}}],
+   macros:{FORM:.45,WARP:.72,COLOR:.58,CAMERA:.5,GLOW:.45},vals:{SizeA:1,ParamA:.35,HueA:.58,HueB:.96}},"Orbit"],
  ["Gyroid orb",{shapeA:"gyroid",filterA1:"rotate",filterA2:"none",shapeB:"torus",filterB:"twist",
    branchB:true,combine:"smoothUnion",matMode:0,
    macros:{FORM:.55,WARP:.55,FUSION:.75,COLOR:.52,CAMERA:.5,GLOW:.5},
-   vals:{SizeA:1.05,ParamA:.42,SizeB:1.25,ParamB:.28,OffsetBX:0,OffsetBY:0,CombineK:.35,HueA:.52,HueB:.9}}],
- ["Mandelbulb bite",{shapeA:"mandelbulb",filterA1:"none",filterA2:"none",shapeB:"sphere",filterB:"none",
-   branchB:true,combine:"smoothSubtract",matMode:0,
-   macros:{FORM:.6,WARP:.5,FUSION:.55,COLOR:.75,CAMERA:.65,GLOW:.5},
-   vals:{SizeA:1.15,ParamA:.5,SizeB:.85,OffsetBX:.95,OffsetBY:.35,CombineK:.3,HueA:.75,HueB:.13,CamDist:3.6}}],
- ["Grid cathedral",{shapeA:"boxFrame",filterA1:"repeat",filterA2:"twist",branchB:false,matMode:0,
-   macros:{FORM:.35,WARP:.8,COLOR:.13,CAMERA:.42,GLOW:.65},
-   vals:{SizeA:.55,ParamA:.3,FilterAmtA:.9,Filter2AmtA:.25,HueA:.13,HueB:.51,CamDist:4.6,Glow:.55}}],
+   vals:{SizeA:1.05,ParamA:.42,SizeB:1.25,ParamB:.28,OffsetBX:0,OffsetBY:0,CombineK:.35,HueA:.52,HueB:.9}},"Orbit"],
  ["Chrome blob",{shapeA:"sphere",filterA1:"displace",filterA2:"none",shapeB:"capsule",filterB:"bend",
    branchB:true,combine:"smoothUnion",matMode:0,
    macros:{FORM:.5,WARP:.65,FUSION:.8,COLOR:.62,CAMERA:.55,GLOW:.35},
-   vals:{SizeA:.85,SizeB:.8,OffsetBX:.75,CombineK:.65,HueA:.62,HueB:0,Spec:1.3,Fresnel:1.1}}],
- ["Tunnel run",{shapeA:"box",filterA1:"none",filterA2:"none",shapeB:"torus",filterB:"twist",
-   branchB:true,combine:"smoothUnion",matMode:0,camMode:"tunnel",turnMode:"sway",
-   macros:{FORM:.55,WARP:.6,FUSION:.5,COLOR:.55,CAMERA:.55,GLOW:.6},
-   vals:{SizeA:1.15,ParamA:.25,SizeB:1.0,ParamB:.3,GateGap:3.4,TravelSpeed:.9,TurnAmt:.7,HueA:.55,HueB:.93}}],
- ["Box travel spiral",{shapeA:"box",filterA1:"none",filterA2:"none",shapeB:"boxFrame",filterB:"rotate",
-   branchB:true,combine:"union",matMode:0,camMode:"boxTravel",turnMode:"spiral",
-   macros:{FORM:.5,WARP:.55,FUSION:.5,COLOR:.08,CAMERA:.6,GLOW:.55},
-   vals:{SizeA:1.05,SizeB:1.25,ParamB:.3,GateGap:3.0,TravelSpeed:1.0,TurnAmt:.8,HueA:.08,HueB:.46}}],
- ["Hard turns",{shapeA:"cylinder",filterA1:"none",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
-   branchB:true,combine:"smoothUnion",matMode:0,camMode:"tunnel",turnMode:"turns",
-   macros:{FORM:.6,WARP:.55,FUSION:.5,COLOR:.78,CAMERA:.5,GLOW:.65},
-   vals:{SizeA:1.2,SizeB:.85,GateGap:4.2,TravelSpeed:.75,TurnAmt:.85,HueA:.78,HueB:.16}}],
+   vals:{SizeA:.85,SizeB:.8,OffsetBX:.75,CombineK:.65,HueA:.62,HueB:0,Spec:1.3,Fresnel:1.1}},"Orbit"],
+ ["Mandelbulb bite",{shapeA:"mandelbulb",filterA1:"none",filterA2:"none",shapeB:"sphere",filterB:"none",
+   branchB:true,combine:"smoothSubtract",matMode:0,
+   macros:{FORM:.6,WARP:.5,FUSION:.55,COLOR:.75,CAMERA:.65,GLOW:.5},
+   vals:{SizeA:1.15,ParamA:.5,SizeB:.85,OffsetBX:.95,OffsetBY:.35,CombineK:.3,HueA:.75,HueB:.13,CamDist:3.6}},"Orbit"],
+ ["Grid cathedral",{shapeA:"boxFrame",filterA1:"repeat",filterA2:"twist",branchB:false,matMode:0,
+   macros:{FORM:.35,WARP:.8,COLOR:.13,CAMERA:.42,GLOW:.65},
+   vals:{SizeA:.55,ParamA:.3,FilterAmtA:.9,Filter2AmtA:.25,HueA:.13,HueB:.51,CamDist:4.6,Glow:.55}},"Orbit"],
  ["Clip texture orb",{shapeA:"torus",filterA1:"twist",filterA2:"mirror",shapeB:"sphere",filterB:"none",
    branchB:true,combine:"smoothUnion",matMode:1,
    macros:{FORM:.55,WARP:.6,FUSION:.7,COLOR:.08,CAMERA:.5,GLOW:.4},
-   vals:{SizeA:1.05,ParamA:.45,SizeB:.62,OffsetBX:0,OffsetBY:0,CombineK:.4}}]
+   vals:{SizeA:1.05,ParamA:.45,SizeB:.62,OffsetBX:0,OffsetBY:0,CombineK:.4}},"Orbit"],
+ ["Tunnel run",{shapeA:"box",filterA1:"none",filterA2:"none",shapeB:"torus",filterB:"twist",
+   branchB:true,combine:"smoothUnion",matMode:0,camMode:"tunnel",turnMode:"sway",
+   macros:{FORM:.55,WARP:.6,FUSION:.55,COLOR:.55,CAMERA:.55,GLOW:.6},
+   vals:{SizeA:1.15,ParamA:.25,SizeB:1.0,ParamB:.3,GateGap:3.4,Aperture:.55,TravelSpeed:.9,TurnAmt:.7,HueA:.55,HueB:.93}},"Travel"],
+ ["Ring gates",{shapeA:"cylinder",filterA1:"none",filterA2:"none",shapeB:"torus",filterB:"rotate",
+   branchB:true,combine:"union",matMode:0,camMode:"tunnel",turnMode:"straight",
+   macros:{FORM:.6,WARP:.55,FUSION:.5,COLOR:.62,CAMERA:.62,GLOW:.7},
+   vals:{SizeA:1.25,SizeB:1.05,ParamB:.22,GateGap:2.6,Aperture:.62,TravelSpeed:1.15,TurnAmt:.4,HueA:.62,HueB:0}},"Travel"],
+ ["Blob gates",{shapeA:"gyroid",filterA1:"none",filterA2:"none",shapeB:"sphere",filterB:"displace",
+   branchB:true,combine:"smoothUnion",matMode:0,camMode:"tunnel",turnMode:"sway",
+   macros:{FORM:.65,WARP:.6,FUSION:.6,COLOR:.35,CAMERA:.5,GLOW:.6},
+   vals:{SizeA:1.2,ParamA:.45,SizeB:1.05,GateGap:4.0,Aperture:.58,TravelSpeed:.8,TurnAmt:.65,HueA:.35,HueB:.73}},"Travel"],
+ ["Box travel spiral",{shapeA:"box",filterA1:"none",filterA2:"none",shapeB:"boxFrame",filterB:"rotate",
+   branchB:true,combine:"union",matMode:0,camMode:"boxTravel",turnMode:"spiral",
+   macros:{FORM:.5,WARP:.55,FUSION:.55,COLOR:.08,CAMERA:.6,GLOW:.55},
+   vals:{SizeA:1.05,SizeB:1.25,ParamB:.3,GateGap:3.0,Aperture:.62,TravelSpeed:1.0,TurnAmt:.8,HueA:.08,HueB:.46}},"Travel"],
+ ["Hard turns",{shapeA:"cylinder",filterA1:"none",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
+   branchB:true,combine:"smoothUnion",matMode:0,camMode:"tunnel",turnMode:"turns",
+   macros:{FORM:.6,WARP:.55,FUSION:.55,COLOR:.78,CAMERA:.5,GLOW:.65},
+   vals:{SizeA:1.2,SizeB:.9,GateGap:4.2,Aperture:.6,TravelSpeed:.75,TurnAmt:.85,HueA:.78,HueB:.16}},"Travel"]
 ];
 /* ===== UI ===== */
 const $=id=>document.getElementById(id);
@@ -402,7 +415,13 @@ function applyPreset(pr){
  if(pr.vals)Object.assign(vals,pr.vals);
  syncMacros();syncFine();refreshChips();recompile();
 }
-PRESETS.forEach(([name,pr])=>{const b=document.createElement("button");b.textContent=name;
+let lastGroup="";
+PRESETS.forEach(([name,pr,group])=>{
+ if(group&&group!==lastGroup){lastGroup=group;
+  const lab=document.createElement("span");lab.textContent=group;
+  lab.style.cssText="align-self:center;color:var(--mut);font-size:11px;letter-spacing:.14em;text-transform:uppercase;padding:0 2px 0 8px";
+  $("presets").append(lab);}
+ const b=document.createElement("button");b.textContent=name;
  b.onclick=()=>{document.querySelectorAll("#presets button").forEach(x=>x.classList.toggle("on",x===b));
   applyPreset(pr);};$("presets").append(b);});
 // randomize / mutate
@@ -419,11 +438,13 @@ $("randomize").onclick=()=>{
 };
 $("randomizeB").onclick=()=>{
  state.branchB=true;
- state.shapeB=pick(SHAPES.slice(0,9));state.filterB=pick(FILTERS);
+ state.shapeB=state.camMode==="orbit"?pick(SHAPES.slice(0,9))
+  :pick(["torus","boxFrame","octahedron","sphere","capsule","gyroid","torus","boxFrame"]);
+ state.filterB=pick(FILTERS);
  vals.SizeB=rnd(0.45,1.35);vals.ParamB=rnd(0.05,0.8);
  vals.FilterAmtB=rnd(-0.9,0.9);
  if(state.camMode==="orbit"){vals.OffsetBX=rnd(-1.4,1.4);vals.OffsetBY=rnd(-0.8,0.8);}
- else vals.GateGap=rnd(2.2,5.0);
+ else{vals.GateGap=rnd(2.4,5.0);vals.Aperture=rnd(0.45,0.85);vals.SizeB=rnd(0.85,1.35);}
  vals.HueB=Math.random();
  syncFine();refreshChips();recompile();
 };

@@ -78,3 +78,19 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
   corridor bends, camera follows + banks). TravelSpeed/TurnAmt/GateGap are
   exported knobs; CAMERA macro drives speed + turn amount. 3 travel presets.
   Full randomize now sometimes lands in travel mode.
+
+## Live
+- https://joshuagwatts.github.io/holoray/ (repo joshuagwatts/holoray, public,
+  published 2026-12-23 at Joshua's tap; Pages build verified, live bytes
+  md5-identical to local index.html). Push updates with gh_push.py
+  --repo joshuagwatts/holoray --branch main --root ~/workspace/holoray
+  --add index.html --add SPEC.md, then verify build + live md5 before
+  handing him the link.
+
+## v0.3 (2026-12-23, his feedback: camera slamming through Shape 2)
+- Gate aperture: smooth-subtracted cylinder down the corridor axis carved
+  out of every gate (`Aperture` knob, FUSION macro drives it) — camera
+  threads the center of any gate shape. Shape-2 dice in travel now picks
+  gate-friendly shapes and always sets a flyable aperture/size/spacing.
+- Presets sorted + grouped (Orbit / Travel) with rail labels, tuned values,
+  + Ring gates and Blob gates travel presets. 11 presets total.
