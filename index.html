@@ -42,9 +42,10 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  font-size:11.5px;line-height:1.5;color:#c9d4e8}
 .slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
 </style></head><body>
-<header><h1><b>HoloRay</b> <span class="sub">v0.3</span></h1>
+<header><h1><b>HoloRay</b> <span class="sub">v0.4</span></h1>
 <div class="sub">raymarch instrument → Resolume · drag preview to orbit<br>
 versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--acc)">latest</a> ·
+<a href="https://joshuagwatts.github.io/holoray/v0.4/" style="color:var(--mut)">v0.4</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.3/" style="color:var(--mut)">v0.3</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.2/" style="color:var(--mut)">v0.2</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.1/" style="color:var(--mut)">v0.1</a></div></header>
@@ -58,6 +59,7 @@ versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--a
 <div class="rail" id="presets"></div>
 <div class="row">
  <button class="big" id="randomize">🎲 Randomize</button>
+ <button class="big" id="randomizeA">🎲 Shape 1 only</button>
  <button class="big" id="randomizeB">🎲 Shape 2 only</button>
  <button class="big" id="mutate">Mutate a little</button>
 </div>
@@ -180,12 +182,31 @@ function mapSceneGLSL(){
   if(!state.branchB)return `vec2 mapScene(vec3 p){return vec2(sdfA(p),0.0);}`;
   return `vec2 mapScene(vec3 p){${combineGLSL("sdfA(p)","sdfB(p)")}}`;
  }
- // travel: Shape A = tube profile (its z=0 slice, extruded as a shell),
- // Shape B = gates/ribs repeating down the corridor. Box travel forces a
- // square profile. Path bends the whole corridor; camera follows pathXY.
- const prof=state.camMode==="boxTravel"
-  ?`sdBox(vec3(q.xy,0.0),vec3(SizeA*1.35,SizeA*1.35,1.0))`
-  :`sdfA(vec3(q.xy,0.0))`;
+ // Tunnel: Shape A = tube profile (its z=0 slice, extruded as a shell),
+ // Shape B = gates repeating down the corridor.
+ // Box Travel: discrete ROOMS repeating down the path, room = any Shape A
+ // shell with a doorway carved through it, Shape B = sculpture in each room.
+ // "Box" is the room concept, not a literal box. Path bends everything.
+ if(state.camMode==="boxTravel"){
+  const room=state.branchB
+   ?`float dg=sdfB(r);
+ float hole2=Aperture-length(r.xy);
+ float h2=clamp(0.5+0.5*(dg-hole2)/max(CombineK,0.05),0.0,1.0);
+ dg=mix(hole2,dg,h2)+max(CombineK,0.05)*h2*(1.0-h2);
+ ${combineGLSL("d","dg")}`
+   :`return vec2(d,0.0);`;
+  return `${pathGLSL()}
+vec2 mapScene(vec3 p){
+ vec3 q=p;q.xy-=pathXY(p.z);
+ vec3 r=q;r.z=mod(p.z,GateGap)-GateGap*0.5;
+ float d=abs(sdfA(r))-0.05;
+ float hole=Aperture-length(r.xy);
+ float hh=clamp(0.5+0.5*(d-hole)/max(CombineK,0.05),0.0,1.0);
+ d=mix(hole,d,hh)+max(CombineK,0.05)*hh*(1.0-hh);
+ ${room}
+}`;
+ }
+ const prof=`sdfA(vec3(q.xy,0.0))`;
  const gates=state.branchB
   ?`vec3 g=q;g.z=mod(p.z,GateGap)-GateGap*0.5;
  float dg=sdfB(g);
@@ -352,6 +373,18 @@ const PRESETS=[
    branchB:true,combine:"union",matMode:0,camMode:"boxTravel",turnMode:"spiral",
    macros:{FORM:.5,WARP:.55,FUSION:.55,COLOR:.08,CAMERA:.6,GLOW:.55},
    vals:{SizeA:1.05,SizeB:1.25,ParamB:.3,GateGap:3.0,Aperture:.62,TravelSpeed:1.0,TurnAmt:.8,HueA:.08,HueB:.46}},"Travel"],
+ ["Sphere rooms",{shapeA:"sphere",filterA1:"displace",filterA2:"none",shapeB:"torus",filterB:"rotate",
+   branchB:true,combine:"smoothUnion",matMode:0,camMode:"boxTravel",turnMode:"sway",
+   macros:{FORM:.6,WARP:.55,FUSION:.55,COLOR:.52,CAMERA:.5,GLOW:.6},
+   vals:{SizeA:1.25,SizeB:.95,ParamB:.25,GateGap:2.3,Aperture:.55,TravelSpeed:.85,TurnAmt:.6,HueA:.52,HueB:.9}},"Travel"],
+ ["Octahedron rooms",{shapeA:"octahedron",filterA1:"rotate",filterA2:"none",shapeB:"boxFrame",filterB:"twist",
+   branchB:true,combine:"union",matMode:0,camMode:"boxTravel",turnMode:"turns",
+   macros:{FORM:.65,WARP:.55,FUSION:.55,COLOR:.13,CAMERA:.55,GLOW:.65},
+   vals:{SizeA:1.3,SizeB:.9,ParamB:.3,GateGap:2.6,Aperture:.6,TravelSpeed:.9,TurnAmt:.8,HueA:.13,HueB:.51}},"Travel"],
+ ["Bulb caves",{shapeA:"mandelbulb",filterA1:"none",filterA2:"none",shapeB:"sphere",filterB:"displace",
+   branchB:true,combine:"smoothUnion",matMode:0,camMode:"boxTravel",turnMode:"spiral",
+   macros:{FORM:.7,WARP:.5,FUSION:.6,COLOR:.78,CAMERA:.45,GLOW:.7},
+   vals:{SizeA:1.35,ParamA:.5,SizeB:.8,GateGap:2.7,Aperture:.62,TravelSpeed:.7,TurnAmt:.7,HueA:.78,HueB:.16,Steps:128}},"Travel"],
  ["Hard turns",{shapeA:"cylinder",filterA1:"none",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
    branchB:true,combine:"smoothUnion",matMode:0,camMode:"tunnel",turnMode:"turns",
    macros:{FORM:.6,WARP:.55,FUSION:.55,COLOR:.78,CAMERA:.5,GLOW:.65},
@@ -441,6 +474,14 @@ $("randomize").onclick=()=>{
    CAMERA:rnd(.35,.7),GLOW:rnd(.25,.75)},
   vals:{OffsetBY:rnd(-.6,.6),LightAngle:rnd(-2,2),CamHeight:rnd(-.2,1.6)}});
 };
+$("randomizeA").onclick=()=>{
+ state.shapeA=pick(SHAPES.slice(0,9));
+ state.filterA1=pick(FILTERS);state.filterA2=pick(FILTERS);
+ vals.SizeA=state.camMode==="orbit"?rnd(0.6,1.3):rnd(0.95,1.4);
+ vals.ParamA=rnd(0.05,0.8);vals.FilterAmtA=rnd(-0.9,0.9);vals.Filter2AmtA=rnd(-0.6,0.6);
+ vals.HueA=Math.random();
+ syncFine();refreshChips();recompile();
+};
 $("randomizeB").onclick=()=>{
  state.branchB=true;
  state.shapeB=state.camMode==="orbit"?pick(SHAPES.slice(0,9))
@@ -502,7 +543,9 @@ function recompile(){
   (state.branchB?` ⊕ <b>${state.shapeB}</b> → ${state.filterB} via <b>${state.combine}</b>`:"")+
   ` → <b>${state.matMode?"clip texture":"basicMat"}</b> → `+
   (state.camMode==="orbit"?"raymarchRender3d"
-   :`<b>${state.camMode==="tunnel"?"TUNNEL":"BOX TRAVEL"}</b> · ${state.turnMode} · shape 2 = gates`);
+   :state.camMode==="tunnel"
+     ?`<b>TUNNEL</b> · ${state.turnMode} · shape 2 = gates`
+     :`<b>BOX TRAVEL</b> · ${state.shapeA} rooms · ${state.turnMode}`);
  $("sumA").textContent=state.shapeA;
  $("sumWarp").textContent=state.filterA1+" / "+state.filterA2;
  $("sumB").textContent=state.branchB?state.shapeB+" · "+state.combine:"off";

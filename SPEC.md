@@ -104,3 +104,12 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
   to vX.Y/index.html, push root + new version dir + SPEC.md, verify Pages
   build and md5 of root AND the new version URL before handing links.
   Old version folders are never edited after release.
+
+## v0.4 (2026-12-23, his feedback: "the box can be everything")
+- Box Travel redefined: discrete rooms repeating down the path, room = ANY
+  Shape A shell (sphere/octahedron/gyroid/mandelbulb/box...) with doorway
+  carved through, Shape B = sculpture inside each room. GateGap = room
+  spacing (smaller = merged chambers, larger = floating rooms). Tunnel
+  remains the continuous extruded tube — the two modes are now distinct.
+- 🎲 Shape 1 only dice added (room/profile re-roll). + Sphere rooms,
+  Octahedron rooms, Bulb caves presets. Frozen at /v0.4/.
