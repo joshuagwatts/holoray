@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HoloRay — raymarch instrument for Resolume</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0b0f;--panel:#15151d;--line:#2a2a38;--txt:#eee;--mut:#9a9ab0;--acc:#fcb507}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,sans-serif}
+header{padding:12px 16px 4px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+h1{margin:0;font-size:21px}h1 b{color:var(--acc)}.sub{color:var(--mut);font-size:12.5px}
+main{max-width:980px;margin:0 auto;padding:8px 14px 40px}
+#stage{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 8px}
+canvas{width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;border:1px solid var(--line);display:block;touch-action:none}
+#chain{font-size:12.5px;color:var(--mut);padding:7px 2px 0}#chain b{color:var(--txt)}
+.err{color:#ff7b7b;font-size:13px}
+h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);margin:20px 0 9px}
+.rail{display:flex;gap:9px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+button{background:#1c1c28;color:var(--txt);border:1px solid var(--line);border-radius:12px;
+ padding:12px 15px;cursor:pointer;font-size:14px;min-height:48px;white-space:nowrap}
+button:active{transform:scale(.98)}button.on{border-color:var(--acc);color:var(--acc);background:#241d08}
+button.big{flex:1;font-size:15px;font-weight:600}
+.row{display:flex;gap:9px;flex-wrap:wrap}.row>*{flex:1}
+#macros{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:640px){#macros{grid-template-columns:repeat(2,1fr)}}
+.macro{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 13px 7px}
+.macro label{display:flex;justify-content:space-between;font-size:12px;letter-spacing:.12em;
+ text-transform:uppercase;color:var(--mut)}
+.macro output{color:var(--acc);font-size:15px;font-weight:700;letter-spacing:0}
+input[type=range]{width:100%;height:38px;accent-color:var(--acc);margin:0;cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+summary{padding:15px 16px;font-size:15px;font-weight:600;cursor:pointer;list-style:none;min-height:52px}
+summary::-webkit-details-marker{display:none}
+summary span{color:var(--mut);font-weight:400;font-size:13px;float:right}
+.sec{padding:0 14px 14px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.chips button{padding:10px 13px;min-height:44px;font-size:13.5px;border-radius:999px}
+.fine{display:grid;grid-template-columns:104px 40px 1fr 40px 52px;align-items:center;gap:6px;margin:2px 0}
+.fine label{font-size:13px;color:var(--mut)}
+.fine button{padding:0;min-height:40px;font-size:17px;border-radius:10px}
+.fine .val{font-size:12.5px;color:var(--txt);font-variant-numeric:tabular-nums}
+pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:380px;
+ font-size:11.5px;line-height:1.5;color:#c9d4e8}
+.slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
+</style></head><body>
+<header><h1><b>HoloRay</b></h1><div class="sub">raymarch instrument → Resolume · drag preview to orbit</div></header>
+<main>
+<div id="stage"><canvas id="gl" width="960" height="540"></canvas>
+<div id="chain"></div><div class="err" id="err"></div></div>
+
+<h2>Presets — one tap</h2>
+<div class="rail" id="presets"></div>
+<div class="row">
+ <button class="big" id="randomize">🎲 Randomize</button>
+ <button class="big" id="mutate">Mutate a little</button>
+</div>
+
+<h2>Dial it in — 6 macros</h2>
+<div id="macros"></div>
+
+<h2>Your slots</h2>
+<div class="slotrow" id="slots"></div>
+<div class="sub" style="margin-top:6px">Tap a slot to load it. Turn on Save, then tap a slot to store the current look there.</div>
+
+<h2>Fine controls</h2>
+<details><summary>Shape A <span id="sumA"></span></summary><div class="sec">
+ <div class="chips" id="chipsShapeA"></div><div data-params="SizeA,ParamA"></div></div></details>
+<details><summary>Warp <span id="sumWarp"></span></summary><div class="sec">
+ <div class="sub">Filter 1</div><div class="chips" id="chipsFilterA1"></div>
+ <div class="sub">Filter 2</div><div class="chips" id="chipsFilterA2"></div>
+ <div data-params="FilterAmtA,Filter2AmtA"></div></div></details>
+<details><summary>Second shape + combine <span id="sumB"></span></summary><div class="sec">
+ <div class="row" style="margin-bottom:10px"><button id="toggleB" class="on">Second shape: ON</button></div>
+ <div class="chips" id="chipsShapeB"></div>
+ <div class="sub">Its warp</div><div class="chips" id="chipsFilterB"></div>
+ <div class="sub">Combine</div><div class="chips" id="chipsCombine"></div>
+ <div data-params="SizeB,ParamB,OffsetBX,OffsetBY,FilterAmtB,CombineK"></div></div></details>
+<details><summary>Material <span id="sumMat"></span></summary><div class="sec">
+ <div class="chips" id="chipsMat"></div>
+ <div data-params="HueA,HueB,Spec,Fresnel,Glow"></div></div></details>
+<details><summary>Camera · light · quality</summary><div class="sec">
+ <div data-params="CamDist,CamHeight,OrbitSpeed,Focal,LightAngle,Exposure,Steps,Shadow"></div></div></details>
+
+<h2>Send it to Resolume</h2>
+<div class="row">
+ <button class="big" id="dlISF">⬇ ISF .fs<br><span class="sub">named knobs, native</span></button>
+ <button class="big" id="dlLoader">⬇ image.glsl<br><span class="sub">HoloMultiLoader pack</span></button>
+ <button class="big" id="copyGLSL">Copy GLSL</button>
+</div>
+<div class="sub" style="margin-top:8px">Every fine control above becomes a named, MIDI/FFT-mappable knob in Resolume. Material “clip texture” projects your Resolume clip onto the surface.</div>
+<details style="margin-top:14px"><summary>Generated shader</summary><div class="sec"><pre id="code"></pre></div></details>
+</main>
+<script>
+"use strict";
+/* ===== compiler core: RayTK-style typed operators -> one GLSL shader ===== */
+const SHAPES=["sphere","box","boxFrame","torus","cylinder","capsule","octahedron","gyroid","mandelbulb","plane"];
+const FILTERS=["none","twist","bend","rotate","mirror","repeat","onion","displace"];
+const COMBINES=["smoothUnion","union","subtract","smoothSubtract","intersect"];
+const PARAMS=[ // name,label,default,min,max
+ ["SizeA","A size",0.95,0.1,2.2],["ParamA","A shape amt",0.35,0,1],
+ ["FilterAmtA","Warp 1 amt",0.6,-1.5,1.5],["Filter2AmtA","Warp 2 amt",0.35,-1.5,1.5],
+ ["SizeB","B size",0.7,0.1,2.2],["ParamB","B shape amt",0.3,0,1],
+ ["OffsetBX","B offset X",1.05,-2.5,2.5],["OffsetBY","B offset Y",0.15,-2,2],
+ ["FilterAmtB","B warp amt",0.4,-1.5,1.5],["CombineK","Blend smooth",0.45,0.01,1.2],
+ ["HueA","Hue A",0.58,0,1],["HueB","Hue B",0.08,0,1],
+ ["Spec","Specular",0.65,0,1.5],["Fresnel","Fresnel rim",0.7,0,1.5],["Glow","Glow",0.35,0,1.2],
+ ["CamDist","Cam distance",4.3,2,9],["CamHeight","Cam height",0.9,-2.5,3],
+ ["OrbitSpeed","Orbit speed",0.16,-1,1],["Focal","Focal",1.55,0.7,3],
+ ["LightAngle","Light angle",0.8,-3.14,3.14],["Exposure","Exposure",1.12,0.3,2.5],
+ ["Steps","Quality steps",96,24,160],["Shadow","Shadow 0/1",1,0,1]];
+const state={shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"sphere",
+ filterB:"none",combine:"smoothUnion",branchB:true,matMode:0};
+const vals={};PARAMS.forEach(p=>vals[p[0]]=p[2]);
+
+function shapeGLSL(shape,p,size,param){
+ switch(shape){
+  case "sphere":return `length(${p})-${size}`;
+  case "box":return `sdBox(${p},vec3(${size}*(1.0-${param}*0.35)))-${param}*0.3*${size}`;
+  case "boxFrame":return `sdBoxFrame(${p},vec3(${size}),0.03+${param}*0.22)`;
+  case "torus":return `length(vec2(length(${p}.xz)-${size},${p}.y))-(0.06+${param}*0.5)`;
+  case "cylinder":return `sdCyl(${p},${size}*0.72,${size})`;
+  case "capsule":return `sdCapsule(${p},vec3(0.0,-${size}*0.7,0.0),vec3(0.0,${size}*0.7,0.0),0.08+${param}*0.45)`;
+  case "octahedron":return `sdOcta(${p},${size}*1.25)`;
+  case "gyroid":return `max(gyroid(${p},1.4+${size}*2.2,${param}),length(${p})-${size}*1.75)`;
+  case "mandelbulb":return `bulbDE(${p}/max(${size},0.05),4.0+${param}*8.0)*${size}`;
+  case "plane":return `${p}.y+${size}`;
+ }return `length(${p})-${size}`;
+}
+function filterGLSL(filter,amt,p){
+ switch(filter){
+  case "twist":return{pre:`${p}.xz=rot(${amt}*${p}.y*1.6)*${p}.xz;`};
+  case "bend":return{pre:`${p}.xy=rot(${amt}*${p}.x*0.9)*${p}.xy;`};
+  case "rotate":return{pre:`${p}.xz=rot(${amt}*3.14159+uTime*0.25)*${p}.xz;`};
+  case "mirror":return{pre:`${p}.x=abs(${p}.x)-abs(${amt});${p}.z=abs(${p}.z)-abs(${amt})*0.5;`};
+  case "repeat":return{pre:`{float c=2.6-abs(${amt});${p}=mod(${p}+0.5*c,c)-0.5*c;}`,scale:0.75};
+  case "onion":return{post:`d=abs(d)-abs(${amt})*0.14;`};
+  case "displace":return{post:`d+=sin(${p}.x*3.1+uTime*1.3)*sin(${p}.y*2.7)*sin(${p}.z*3.4)*${amt}*0.16;`};
+ }return{};
+}
+function branchGLSL(fn,shape,size,param,filters,offset){
+ let pre=offset?"p-=vec3(OffsetBX,OffsetBY,0.0);\n":"",post="",scale=1;
+ filters.forEach(f=>{const g=filterGLSL(f[0],f[1],"p");
+  if(g.pre)pre+=g.pre+"\n";if(g.post)post+=g.post+"\n";if(g.scale)scale*=g.scale;});
+ return `float ${fn}(vec3 p){\n${pre}float d=${shapeGLSL(shape,"p",size,param)};\n${post}return d*${scale.toFixed(3)};\n}`;
+}
+function combineGLSL(){
+ if(!state.branchB)return `return vec2(sdfA(p),0.0);`;
+ switch(state.combine){
+  case "union":return `vec2 a=vec2(sdfA(p),0.0),b=vec2(sdfB(p),1.0);return a.x<b.x?a:b;`;
+  case "subtract":return `return vec2(max(sdfA(p),-sdfB(p)),0.0);`;
+  case "intersect":return `float da=sdfA(p),db=sdfB(p);return vec2(max(da,db),da>db?0.0:1.0);`;
+  case "smoothSubtract":return `float da=sdfA(p),db=sdfB(p);float h=clamp(0.5-0.5*(da+db)/CombineK,0.0,1.0);return vec2(mix(da,-db,h)+CombineK*h*(1.0-h),0.0);`;
+  default:return `float da=sdfA(p),db=sdfB(p);float h=clamp(0.5+0.5*(db-da)/CombineK,0.0,1.0);return vec2(mix(db,da,h)-CombineK*h*(1.0-h),1.0-h);`;
+ }
+}
+function buildGLSL(target){ // preview | isf | loader
+ const isf=target==="isf",loader=target==="loader";let head="";
+ if(isf){
+  const inputs=PARAMS.map(p=>`{"NAME":"${p[0]}","TYPE":"float","DEFAULT":${p[2]},"MIN":${p[3]},"MAX":${p[4]}}`).join(",\n        ");
+  head=`/*{\n    "CREDIT":"Holowatts - HoloRay","DESCRIPTION":"Compiled raymarched SDF scene: ${state.shapeA}${state.branchB?" + "+state.shapeB+" via "+state.combine:""}",\n    "ISFVSN":"2","CATEGORIES":["Generator","Raymarch"],\n    "INPUTS":[\n        {"NAME":"inputImage","TYPE":"image"},\n        ${inputs}\n    ]\n}*/\n#define uTime TIME\n#define uRes RENDERSIZE\n`;
+ }else if(loader){
+  head=`// HoloRay scene - HoloMultiLoader pack (image.glsl)\n// channel0: bufferA\n// channel1: input\n`+
+   PARAMS.map(p=>`uniform float ${p[0]};`).join("\n")+`\n#define uTime iTime\n#define uRes iResolution.xy\n`;
+ }else{
+  head=`precision highp float;\nuniform float uTime;uniform vec2 uRes;uniform vec2 uDrag;\n`+
+   PARAMS.map(p=>`uniform float ${p[0]};`).join("\n")+"\n";
+ }
+ const clipFn=isf
+  ?`vec3 sampleClip(vec3 p,vec3 n){vec2 uv=p.xy*0.22+0.5;if(abs(n.x)>0.6)uv=p.zy*0.22+0.5;if(abs(n.y)>0.6)uv=p.xz*0.22+0.5;return IMG_NORM_PIXEL(inputImage,fract(uv)).rgb;}`
+  :loader
+  ?`vec3 sampleClip(vec3 p,vec3 n){vec2 uv=p.xy*0.22+0.5;if(abs(n.x)>0.6)uv=p.zy*0.22+0.5;if(abs(n.y)>0.6)uv=p.xz*0.22+0.5;return texture(iChannel1,fract(uv)).rgb;}`
+  :`vec3 sampleClip(vec3 p,vec3 n){vec2 uv=p.xy*0.22+0.5;return 0.5+0.5*cos(6.2831*(uv.x+uv.y+vec3(0.0,0.33,0.67)));}`;
+ const drag=target==="preview"?" + uDrag.x":"",dragP=target==="preview"?" + uDrag.y":"";
+ const body=`
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+float sdBox(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.0))+min(max(q.x,max(q.y,q.z)),0.0);}
+float sdBoxFrame(vec3 p,vec3 b,float e){p=abs(p)-b;vec3 q=abs(p+e)-e;return min(min(
+ length(max(vec3(p.x,q.y,q.z),0.0))+min(max(p.x,max(q.y,q.z)),0.0),
+ length(max(vec3(q.x,p.y,q.z),0.0))+min(max(q.x,max(p.y,q.z)),0.0)),
+ length(max(vec3(q.x,q.y,p.z),0.0))+min(max(q.x,max(q.y,p.z)),0.0));}
+float sdCyl(vec3 p,float r,float h){vec2 d=vec2(length(p.xz)-r,abs(p.y)-h);return min(max(d.x,d.y),0.0)+length(max(d,0.0));}
+float sdCapsule(vec3 p,vec3 a,vec3 b,float r){vec3 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.0,1.0);return length(pa-ba*h)-r;}
+float sdOcta(vec3 p,float s){p=abs(p);float m=p.x+p.y+p.z-s;vec3 q;if(3.0*p.x<m)q=p.xyz;else if(3.0*p.y<m)q=p.yzx;else if(3.0*p.z<m)q=p.zxy;else return m*0.57735027;float k=clamp(0.5*(q.z-q.y+s),0.0,s);return length(vec3(q.x,q.y-s+k,q.z-k));}
+float gyroid(vec3 p,float f,float th){vec3 q=p*f;return (abs(dot(sin(q),cos(q.zxy)))-th*1.1)/f;}
+float bulbDE(vec3 pos,float power){vec3 z=pos;float dr=1.0,r=0.0;
+ for(int i=0;i<8;i++){r=length(z);if(r>2.0)break;r=max(r,1e-6);
+  float th=acos(clamp(z.z/r,-1.0,1.0))*power;float ph=atan(z.y,z.x)*power;
+  dr=pow(r,power-1.0)*power*dr+1.0;float zr=pow(r,power);
+  z=zr*vec3(sin(th)*cos(ph),sin(th)*sin(ph),cos(th))+pos;}
+ return 0.5*log(max(r,1e-6))*r/max(dr,1e-6);}
+${clipFn}
+${branchGLSL("sdfA",state.shapeA,"SizeA","ParamA",[[state.filterA1,"FilterAmtA"],[state.filterA2,"Filter2AmtA"]],false)}
+${state.branchB?branchGLSL("sdfB",state.shapeB,"SizeB","ParamB",[[state.filterB,"FilterAmtB"]],true):""}
+vec2 mapScene(vec3 p){${combineGLSL()}}
+vec3 calcNormal(vec3 p){vec2 e=vec2(1.0,-1.0)*0.0015;
+ return normalize(e.xyy*mapScene(p+e.xyy).x+e.yyx*mapScene(p+e.yyx).x+e.yxy*mapScene(p+e.yxy).x+e.xxx*mapScene(p+e.xxx).x);}
+float softShadow(vec3 ro,vec3 rd){float res=1.0,t=0.03;
+ for(int i=0;i<24;i++){float h=mapScene(ro+rd*t).x;res=min(res,10.0*h/t);t+=clamp(h,0.02,0.25);if(res<0.003||t>6.0)break;}
+ return clamp(res,0.0,1.0);}
+float calcAO(vec3 p,vec3 n){float occ=0.0,sca=1.0;
+ for(int i=0;i<5;i++){float h=0.02+0.11*float(i);occ+=(h-mapScene(p+n*h).x)*sca;sca*=0.82;}
+ return clamp(1.0-1.6*occ,0.0,1.0);}
+vec3 hsv(float h,float s,float v){vec3 k=clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);return v*mix(vec3(1.0),k,s);}
+vec3 render(vec2 frag){
+ vec2 uv=(2.0*frag-uRes)/uRes.y;
+ float ang=uTime*OrbitSpeed${drag};
+ vec3 ro=vec3(sin(ang)*CamDist,CamHeight${dragP},cos(ang)*CamDist);
+ vec3 fw=normalize(-ro),rt=normalize(cross(vec3(0.0,1.0,0.0),fw)),up=cross(fw,rt);
+ vec3 rd=normalize(uv.x*rt+uv.y*up+Focal*fw);
+ vec3 bg=mix(vec3(0.015,0.015,0.04),hsv(HueA,0.65,0.16),clamp(0.5+0.5*rd.y,0.0,1.0));
+ float t=0.05,glowAcc=0.0;vec2 hit=vec2(-1.0);
+ for(int i=0;i<160;i++){
+  if(float(i)>=Steps||t>18.0)break;
+  vec3 p=ro+rd*t;vec2 h=mapScene(p);
+  glowAcc+=exp(-max(h.x,0.0)*7.0)*0.012;
+  if(h.x<0.0012*t){hit=vec2(t,h.y);break;}
+  t+=max(h.x*0.85,0.002);
+ }
+ vec3 col=bg+hsv(HueB,0.8,1.0)*glowAcc*Glow;
+ if(hit.x>0.0){
+  vec3 p=ro+rd*hit.x;vec3 n=calcNormal(p);
+  vec3 base=mix(hsv(HueA,0.72,0.95),hsv(HueB,0.78,0.95),clamp(hit.y,0.0,1.0));
+  if(${state.matMode}.0>0.5)base=sampleClip(p,n);
+  vec3 ld=normalize(vec3(sin(LightAngle),0.75,cos(LightAngle)));
+  float dif=clamp(dot(n,ld),0.0,1.0);
+  float sh=Shadow>0.5?softShadow(p+n*0.02,ld):1.0;
+  float ao=calcAO(p,n);
+  vec3 hv=normalize(ld-rd);
+  float spe=pow(clamp(dot(n,hv),0.0,1.0),42.0)*Spec;
+  float fre=pow(1.0-clamp(dot(n,-rd),0.0,1.0),3.0)*Fresnel;
+  col=base*(0.14+0.95*dif*sh)*ao+spe*sh+fre*hsv(HueB,0.55,1.0);
+  col=mix(col,bg,1.0-exp(-0.028*hit.x*hit.x));
+ }
+ col*=Exposure;
+ return pow(clamp(col,0.0,1.0),vec3(0.85));
+}
+`;
+ const tail=loader
+  ?`void mainImage(out vec4 fragColor,in vec2 fragCoord){fragColor=vec4(render(fragCoord),1.0);}\n`
+  :`void main(){gl_FragColor=vec4(render(gl_FragCoord.xy),1.0);}\n`;
+ return head+body+tail;
+}
+/* ===== macros: one dial moves a whole family ===== */
+const MACROS=[
+ ["FORM",v=>{vals.SizeA=0.55+v*1.1;vals.ParamA=v*0.85;vals.SizeB=0.4+v*0.9;}],
+ ["WARP",v=>{vals.FilterAmtA=(v-0.5)*2.4;vals.Filter2AmtA=(v-0.5)*1.2;vals.FilterAmtB=(v-0.5)*1.6;}],
+ ["FUSION",v=>{vals.CombineK=0.05+v*1.0;vals.OffsetBX=1.7-v*1.7;}],
+ ["COLOR",v=>{vals.HueA=v;vals.HueB=(v+0.38)%1;}],
+ ["CAMERA",v=>{vals.CamDist=6.2-v*3.4;vals.OrbitSpeed=(v-0.5)*0.7;vals.Focal=1.1+v*0.9;}],
+ ["GLOW",v=>{vals.Glow=v*1.1;vals.Fresnel=0.2+v*1.1;vals.Exposure=0.8+v*0.7;vals.Spec=0.2+v;}]
+];
+const macroVals={};MACROS.forEach(m=>macroVals[m[0]]=0.5);
+/* ===== presets ===== */
+const PRESETS=[
+ ["Twisted frame",{shapeA:"boxFrame",filterA1:"twist",filterA2:"none",branchB:false,matMode:0,
+   macros:{FORM:.45,WARP:.72,COLOR:.58,CAMERA:.5,GLOW:.45},vals:{SizeA:1,ParamA:.35,HueA:.58,HueB:.96}}],
+ ["Gyroid orb",{shapeA:"gyroid",filterA1:"rotate",filterA2:"none",shapeB:"torus",filterB:"twist",
+   branchB:true,combine:"smoothUnion",matMode:0,
+   macros:{FORM:.55,WARP:.55,FUSION:.75,COLOR:.52,CAMERA:.5,GLOW:.5},
+   vals:{SizeA:1.05,ParamA:.42,SizeB:1.25,ParamB:.28,OffsetBX:0,OffsetBY:0,CombineK:.35,HueA:.52,HueB:.9}}],
+ ["Mandelbulb bite",{shapeA:"mandelbulb",filterA1:"none",filterA2:"none",shapeB:"sphere",filterB:"none",
+   branchB:true,combine:"smoothSubtract",matMode:0,
+   macros:{FORM:.6,WARP:.5,FUSION:.55,COLOR:.75,CAMERA:.65,GLOW:.5},
+   vals:{SizeA:1.15,ParamA:.5,SizeB:.85,OffsetBX:.95,OffsetBY:.35,CombineK:.3,HueA:.75,HueB:.13,CamDist:3.6}}],
+ ["Grid cathedral",{shapeA:"boxFrame",filterA1:"repeat",filterA2:"twist",branchB:false,matMode:0,
+   macros:{FORM:.35,WARP:.8,COLOR:.13,CAMERA:.42,GLOW:.65},
+   vals:{SizeA:.55,ParamA:.3,FilterAmtA:.9,Filter2AmtA:.25,HueA:.13,HueB:.51,CamDist:4.6,Glow:.55}}],
+ ["Chrome blob",{shapeA:"sphere",filterA1:"displace",filterA2:"none",shapeB:"capsule",filterB:"bend",
+   branchB:true,combine:"smoothUnion",matMode:0,
+   macros:{FORM:.5,WARP:.65,FUSION:.8,COLOR:.62,CAMERA:.55,GLOW:.35},
+   vals:{SizeA:.85,SizeB:.8,OffsetBX:.75,CombineK:.65,HueA:.62,HueB:0,Spec:1.3,Fresnel:1.1}}],
+ ["Clip texture orb",{shapeA:"torus",filterA1:"twist",filterA2:"mirror",shapeB:"sphere",filterB:"none",
+   branchB:true,combine:"smoothUnion",matMode:1,
+   macros:{FORM:.55,WARP:.6,FUSION:.7,COLOR:.08,CAMERA:.5,GLOW:.4},
+   vals:{SizeA:1.05,ParamA:.45,SizeB:.62,OffsetBX:0,OffsetBY:0,CombineK:.4}}]
+];
+/* ===== UI ===== */
+const $=id=>document.getElementById(id);
+let dragYaw=0,dragPitch=0,saveMode=false;
+function chips(id,opts,key,labels){
+ const box=$(id);box.innerHTML="";
+ opts.forEach((o,i)=>{const b=document.createElement("button");
+  b.textContent=labels?labels[i]:o;b.dataset.v=o;
+  if(String(state[key])===String(o))b.classList.add("on");
+  b.onclick=()=>{state[key]=typeof o==="number"?o:o;
+   box.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));recompile();};
+  box.append(b);});
+}
+function refreshChips(){
+ chips("chipsShapeA",SHAPES,"shapeA");chips("chipsFilterA1",FILTERS,"filterA1");
+ chips("chipsFilterA2",FILTERS,"filterA2");chips("chipsShapeB",SHAPES,"shapeB");
+ chips("chipsFilterB",FILTERS,"filterB");chips("chipsCombine",COMBINES,"combine");
+ chips("chipsMat",[0,1],"matMode",["basicMat color","clip texture"]);
+ $("toggleB").textContent="Second shape: "+(state.branchB?"ON":"OFF");
+ $("toggleB").classList.toggle("on",state.branchB);
+}
+$("toggleB").onclick=()=>{state.branchB=!state.branchB;refreshChips();recompile();};
+// fine controls with - / + steppers, tap value = reset
+document.querySelectorAll("[data-params]").forEach(box=>{
+ box.dataset.params.split(",").forEach(name=>{
+  const p=PARAMS.find(x=>x[0]===name),step=(p[4]-p[3])/100;
+  const row=document.createElement("div");row.className="fine";
+  row.innerHTML=`<label>${p[1]}</label><button>−</button>
+   <input type="range" id="s_${name}" min="${p[3]}" max="${p[4]}" step="${step}">
+   <button>+</button><button class="val" id="o_${name}" title="tap = reset"></button>`;
+  const inp=row.querySelector("input"),[minus,plus,valBtn]=row.querySelectorAll("button");
+  const set=v=>{vals[name]=Math.max(p[3],Math.min(p[4],v));inp.value=vals[name];
+   valBtn.textContent=vals[name].toFixed(2);};
+  inp.oninput=()=>set(+inp.value);
+  minus.onclick=()=>set(vals[name]-step*2);plus.onclick=()=>set(vals[name]+step*2);
+  valBtn.onclick=()=>set(p[2]);row._set=set;box.append(row);
+ });
+});
+function syncFine(){document.querySelectorAll(".fine").forEach(r=>r._set&&r._set(vals[r.querySelector("input").id.slice(2)]));}
+// macros
+MACROS.forEach(([name,apply])=>{
+ const d=document.createElement("div");d.className="macro";
+ d.innerHTML=`<label>${name}<output id="mo_${name}">50</output></label>
+  <input type="range" id="m_${name}" min="0" max="1" step="0.005" value="0.5">`;
+ $("macros").append(d);
+ d.querySelector("input").oninput=e=>{const v=+e.target.value;macroVals[name]=v;
+  $("mo_"+name).textContent=Math.round(v*100);apply(v);syncFine();};
+});
+function syncMacros(){MACROS.forEach(([name])=>{$("m_"+name).value=macroVals[name];
+ $("mo_"+name).textContent=Math.round(macroVals[name]*100);});}
+function applyPreset(pr){
+ Object.assign(state,{shapeA:"sphere",filterA1:"none",filterA2:"none",shapeB:"sphere",
+  filterB:"none",combine:"smoothUnion",branchB:true,matMode:0});
+ Object.keys(pr).forEach(k=>{if(k!=="vals"&&k!=="macros")state[k]=pr[k];});
+ PARAMS.forEach(p=>vals[p[0]]=p[2]);MACROS.forEach(m=>macroVals[m[0]]=0.5);
+ if(pr.macros)Object.assign(macroVals,pr.macros);
+ MACROS.forEach(([n,fn])=>fn(macroVals[n]));
+ if(pr.vals)Object.assign(vals,pr.vals);
+ syncMacros();syncFine();refreshChips();recompile();
+}
+PRESETS.forEach(([name,pr])=>{const b=document.createElement("button");b.textContent=name;
+ b.onclick=()=>{document.querySelectorAll("#presets button").forEach(x=>x.classList.toggle("on",x===b));
+  applyPreset(pr);};$("presets").append(b);});
+// randomize / mutate
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const rnd=(a,b)=>a+Math.random()*(b-a);
+$("randomize").onclick=()=>{
+ applyPreset({shapeA:pick(SHAPES.slice(0,9)),filterA1:pick(FILTERS.slice(1)),
+  filterA2:pick(FILTERS),shapeB:pick(SHAPES.slice(0,8)),filterB:pick(FILTERS),
+  combine:pick(COMBINES),branchB:Math.random()<0.85,matMode:Math.random()<0.2?1:0,
+  macros:{FORM:rnd(.3,.75),WARP:rnd(.25,.8),FUSION:rnd(.4,.9),COLOR:Math.random(),
+   CAMERA:rnd(.35,.7),GLOW:rnd(.25,.75)},
+  vals:{OffsetBY:rnd(-.6,.6),LightAngle:rnd(-2,2),CamHeight:rnd(-.2,1.6)}});
+};
+$("mutate").onclick=()=>{
+ PARAMS.forEach(p=>{if(p[0]==="Steps"||p[0]==="Shadow")return;
+  vals[p[0]]=Math.max(p[3],Math.min(p[4],vals[p[0]]+rnd(-1,1)*(p[4]-p[3])*0.07));});
+ if(Math.random()<0.25)state.filterA1=pick(FILTERS);
+ if(Math.random()<0.15)state.shapeB=pick(SHAPES.slice(0,8));
+ syncFine();refreshChips();recompile();
+};
+// slots (localStorage)
+function slotData(i){try{return JSON.parse(localStorage.getItem("holoray-slot"+i));}catch(e){return null;}}
+function refreshSlots(){
+ const box=$("slots");box.innerHTML="";
+ const sv=document.createElement("button");sv.textContent=saveMode?"💾 Saving… tap slot":"Save mode";
+ sv.classList.toggle("on",saveMode);
+ sv.onclick=()=>{saveMode=!saveMode;refreshSlots();};box.append(sv);
+ for(let i=1;i<=4;i++){const b=document.createElement("button");
+  const has=!!slotData(i);b.textContent=(has?"● ":"○ ")+"Slot "+i;b.classList.toggle("on",has&&!saveMode);
+  b.onclick=()=>{
+   if(saveMode){localStorage.setItem("holoray-slot"+i,
+     JSON.stringify({state,vals,macroVals}));saveMode=false;refreshSlots();}
+   else{const d=slotData(i);if(!d)return;
+     Object.assign(state,d.state);Object.assign(vals,d.vals);Object.assign(macroVals,d.macroVals);
+     syncMacros();syncFine();refreshChips();recompile();}
+  };box.append(b);}
+}
+refreshSlots();
+/* ===== WebGL preview ===== */
+const canvas=$("gl"),gl=canvas.getContext("webgl",{antialias:false});
+let prog=null,locs={},start=performance.now();
+function compile(src){
+ const vs=gl.createShader(gl.VERTEX_SHADER);
+ gl.shaderSource(vs,"attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}");gl.compileShader(vs);
+ const fs=gl.createShader(gl.FRAGMENT_SHADER);gl.shaderSource(fs,src);gl.compileShader(fs);
+ if(!gl.getShaderParameter(fs,gl.COMPILE_STATUS)){$("err").textContent=gl.getShaderInfoLog(fs);return null;}
+ $("err").textContent="";
+ const pr=gl.createProgram();gl.attachShader(pr,vs);gl.attachShader(pr,fs);gl.linkProgram(pr);
+ if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){$("err").textContent=gl.getProgramInfoLog(pr);return null;}
+ return pr;
+}
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+function recompile(){
+ const pr=compile(buildGLSL("preview"));
+ if(pr){prog=pr;locs={};["uTime","uRes","uDrag",...PARAMS.map(p=>p[0])]
+  .forEach(n=>locs[n]=gl.getUniformLocation(prog,n));}
+ $("code").textContent=buildGLSL("isf");
+ $("chain").innerHTML=`<b>${state.shapeA}</b> → ${state.filterA1} → ${state.filterA2}`+
+  (state.branchB?` ⊕ <b>${state.shapeB}</b> → ${state.filterB} via <b>${state.combine}</b>`:"")+
+  ` → <b>${state.matMode?"clip texture":"basicMat"}</b> → raymarchRender3d`;
+ $("sumA").textContent=state.shapeA;
+ $("sumWarp").textContent=state.filterA1+" / "+state.filterA2;
+ $("sumB").textContent=state.branchB?state.shapeB+" · "+state.combine:"off";
+ $("sumMat").textContent=state.matMode?"clip texture":"color";
+}
+function frame(now){
+ requestAnimationFrame(frame);if(!prog)return;
+ const dpr=Math.min(devicePixelRatio||1,1.25);
+ const w=Math.floor(canvas.clientWidth*dpr),h=Math.floor(canvas.clientHeight*dpr);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ gl.viewport(0,0,w,h);gl.useProgram(prog);
+ const a=gl.getAttribLocation(prog,"a");gl.enableVertexAttribArray(a);
+ gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+ gl.uniform1f(locs.uTime,(now-start)/1000);gl.uniform2f(locs.uRes,w,h);
+ gl.uniform2f(locs.uDrag,dragYaw,dragPitch);
+ PARAMS.forEach(p=>{if(locs[p[0]])gl.uniform1f(locs[p[0]],vals[p[0]]);});
+ gl.drawArrays(gl.TRIANGLES,0,3);
+}
+let dragging=false,lx=0,ly=0;
+canvas.addEventListener("pointerdown",e=>{dragging=true;lx=e.clientX;ly=e.clientY;canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener("pointermove",e=>{if(!dragging)return;
+ dragYaw+=(e.clientX-lx)*0.008;dragPitch=Math.max(-2.4,Math.min(2.4,dragPitch+(e.clientY-ly)*0.01));
+ lx=e.clientX;ly=e.clientY;});
+canvas.addEventListener("pointerup",()=>dragging=false);
+/* ===== export ===== */
+function download(name,text){const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));a.download=name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+$("dlISF").onclick=()=>download("HoloRay_"+state.shapeA+".fs",buildGLSL("isf"));
+$("dlLoader").onclick=()=>download("image.glsl",buildGLSL("loader"));
+$("copyGLSL").onclick=async e=>{await navigator.clipboard.writeText(buildGLSL("isf"));
+ e.target.textContent="Copied ✓";setTimeout(()=>e.target.textContent="Copy GLSL",1500);};
+applyPreset(PRESETS[0][1]);
+document.querySelector("#presets button").classList.add("on");
+requestAnimationFrame(frame);
+</script></body></html>

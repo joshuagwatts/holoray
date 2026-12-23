@@ -94,3 +94,13 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
   gate-friendly shapes and always sets a flyable aperture/size/spacing.
 - Presets sorted + grouped (Orbit / Travel) with rail labels, tuned values,
   + Ring gates and Blob gates travel presets. 11 presets total.
+
+## Version links (Joshua, 2026-12-23: "make version links as we make this
+## better so we keep old versions")
+- Root https://joshuagwatts.github.io/holoray/ = latest.
+- Frozen archives: /v0.1/ (macros+presets, orbit only), /v0.2/ (tunnel/box
+  travel + turning + Shape-2 dice), /v0.3/ (gate aperture, sorted presets).
+- Release process: bump version badge + nav in index.html, copy index.html
+  to vX.Y/index.html, push root + new version dir + SPEC.md, verify Pages
+  build and md5 of root AND the new version URL before handing links.
+  Old version folders are never edited after release.
