@@ -42,9 +42,10 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  font-size:11.5px;line-height:1.5;color:#c9d4e8}
 .slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
 </style></head><body>
-<header><h1><b>HoloRay</b> <span class="sub">v0.6</span></h1>
+<header><h1><b>HoloRay</b> <span class="sub">v0.7</span></h1>
 <div class="sub">raymarch instrument → Resolume · drag preview to orbit<br>
 versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--acc)">latest</a> ·
+<a href="https://joshuagwatts.github.io/holoray/v0.7/" style="color:var(--mut)">v0.7</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.6/" style="color:var(--mut)">v0.6</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.5/" style="color:var(--mut)">v0.5</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.4/" style="color:var(--mut)">v0.4</a> ·
@@ -100,7 +101,7 @@ versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--a
  <div class="chips" id="chipsMat"></div>
  <div data-params="HueA,HueB,Spec,Fresnel,Glow"></div></div></details>
 <details><summary>Camera · light · quality</summary><div class="sec">
- <div data-params="TravelSpeed,TurnAmt,GateGap,CamDist,CamHeight,OrbitSpeed,Focal,LightAngle,Exposure,Steps,Shadow"></div></div></details>
+ <div data-params="TravelSpeed,TurnAmt,Drift,TurnSnap,GateGap,CamDist,CamHeight,OrbitSpeed,Focal,LightAngle,Exposure,Steps,Shadow"></div></div></details>
 
 <h2>Send it to Resolume</h2>
 <div class="row">
@@ -130,7 +131,8 @@ const PARAMS=[ // name,label,default,min,max
  ["LightAngle","Light angle",0.8,-3.14,3.14],["Exposure","Exposure",1.12,0.3,2.5],
  ["Steps","Quality steps",96,24,160],["Shadow","Shadow 0/1",1,0,1],
  ["TravelSpeed","Travel speed",0.8,0,3],["TurnAmt","Turn amount",0.7,0,1.6],
- ["GateGap","Bay spacing",3.2,1.2,7],["Aperture","Doorway opening",0.55,0,1.6]];
+ ["GateGap","Bay spacing",3.2,1.2,7],["Aperture","Doorway opening",0.55,0,1.6],
+ ["Drift","Drift",0.35,0,1],["TurnSnap","Turn snap",0.6,0,1]];
 const CAMMODES=["orbit","hall","boxTravel"];
 const TURNMODES=["straight","sway","spiral","turns"];
 const state={shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"sphere",
@@ -179,14 +181,31 @@ function combineGLSL(da,db){
  }
 }
 function pathGLSL(){
+ const bend=`vec3 sceneQ(vec3 p){vec3 q=p;q.xy-=pathXY(p.z);return q;}`;
  switch(state.turnMode){
-  case "straight":return `vec2 pathXY(float z){return vec2(0.0);}`;
-  case "spiral":return `vec2 pathXY(float z){return vec2(sin(z*0.45),cos(z*0.45))*TurnAmt*0.85;}`;
-  case "turns":return `float hash1(float n){return fract(sin(n*127.1)*43758.5453);}
-float vnoise(float x){float i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);
- return mix(hash1(i),hash1(i+1.0),f);}
-vec2 pathXY(float z){return vec2(vnoise(z*0.14)-0.5,vnoise(z*0.11+40.0)-0.5)*TurnAmt*3.4;}`;
-  default:return `vec2 pathXY(float z){return vec2(sin(z*0.32),cos(z*0.24)*0.6)*TurnAmt;}`;
+  case "straight":return `vec2 pathXY(float z){return vec2(0.0);}\n${bend}`;
+  case "spiral":return `vec2 pathXY(float z){return vec2(sin(z*0.45),cos(z*0.45))*TurnAmt*0.85;}\n${bend}`;
+  case "turns":return `vec2 pathXY(float z){return vec2(0.0);}
+float turnSeg(){return max(GateGap*3.0,4.0);}
+float turnPhase(float s){float win=mix(0.45,0.07,TurnSnap);
+ return smoothstep(1.0-win,1.0,fract(s/turnSeg()));}
+float turnAngle(float s){
+ float k=floor(s/turnSeg());
+ float ss=turnPhase(s);
+ ss=mix(ss,ss*ss*(3.0-2.0*ss),TurnSnap);
+ float a=1.5707963*ss*min(TurnAmt*1.4,1.0);
+ return mod(k,2.0)<1.0?a:1.5707963*min(TurnAmt*1.4,1.0)-a;}
+vec3 sceneQ(vec3 p){
+ float s=uTime*TravelSpeed*2.2;
+ float sm=mod(s,turnSeg()*2.0);
+ float a=turnAngle(s);
+ vec3 d=p-vec3(0.0,0.0,sm);
+ float c=cos(a),sn=sin(a);
+ vec3 q=vec3(c*d.x-sn*d.z,d.y,sn*d.x+c*d.z);
+ q.z+=sm;
+ q.x+=sin(3.14159*turnPhase(s))*Drift*0.9;
+ return q;}`;
+  default:return `vec2 pathXY(float z){return vec2(sin(z*0.32),cos(z*0.24)*0.6)*TurnAmt;}\n${bend}`;
  }
 }
 function mapSceneGLSL(){
@@ -207,8 +226,8 @@ function mapSceneGLSL(){
    :`return vec2(d,0.0);`;
   return `${pathGLSL()}
 vec2 mapScene(vec3 p){
- vec3 q=p;q.xy-=pathXY(p.z);
- vec3 r=q;r.z=mod(p.z,GateGap)-GateGap*0.5;
+ vec3 q=sceneQ(p);
+ vec3 r=q;r.z=mod(q.z,GateGap)-GateGap*0.5;
  float d=abs(sdfA(r))-0.05;
  float hole=Aperture-length(r.xy);
  float hh=clamp(0.5+0.5*(d-hole)/max(CombineK,0.05),0.0,1.0);
@@ -219,20 +238,20 @@ vec2 mapScene(vec3 p){
  // Hall (replaced Tunnel, 2026-12-28 - his call): infinite column hall,
  // Shape 1 / Shape 2 alternating as sculptures between the columns.
  const hallB=state.branchB
-  ?`float db=sdfB(vec3(q.x+side,q.y+0.35,cz));
+  ?`float db=sdfB(vec3(q.x+side,q.y+0.55,cz));
  if(db<res.x)res=vec2(db,1.0);`
   :"";
  return `${pathGLSL()}
 vec2 mapScene(vec3 p){
- vec3 q=p;q.xy-=pathXY(p.z);
- float cz=mod(p.z,GateGap)-GateGap*0.5;
- float arch=min(q.y+1.55,min((2.55-0.28*q.x*q.x)-q.y,3.1-abs(q.x)));
- vec3 c=vec3(abs(q.x)-2.25,q.y,cz);
+ vec3 q=sceneQ(p);
+ float cz=mod(q.z,GateGap)-GateGap*0.5;
+ float arch=min(q.y+1.55,min((2.7-0.22*q.x*q.x)-q.y,3.6-abs(q.x)));
+ vec3 c=vec3(abs(q.x)-2.65,q.y,cz);
  arch=min(arch,sdBox(c,vec3(0.34,2.6,0.34)));
  arch=min(arch,sdBox(vec3(c.x,q.y-1.55,c.z),vec3(0.52,0.22,0.52)));
  arch=min(arch,sdBox(vec3(c.x,q.y+1.35,c.z),vec3(0.5,0.2,0.5)));
- float side=mod(floor(p.z/GateGap),2.0)<1.0?-1.15:1.15;
- float da=sdfA(vec3(q.x-side,q.y+0.35,cz));
+ float side=mod(floor(q.z/GateGap),2.0)<1.0?-1.5:1.5;
+ float da=sdfA(vec3(q.x-side,q.y+0.55,cz));
  vec2 res=arch<da?vec2(arch,0.35):vec2(da,0.0);
  ${hallB}
  return res;
@@ -293,13 +312,22 @@ vec3 render(vec2 frag){
   ?`float ang=uTime*OrbitSpeed${drag};
  ro=vec3(sin(ang)*CamDist,CamHeight${dragP},cos(ang)*CamDist);
  fw=normalize(-ro);`
+  :state.turnMode==="turns"
+  ?`float s=uTime*TravelSpeed*2.2;
+ float sm=mod(s,turnSeg()*2.0);
+ float ta=turnAngle(s);
+ ro=vec3(0.0,0.0,sm);
+ fw=vec3(sin(ta),0.0,cos(ta));`
   :`float zc=mod(uTime*TravelSpeed*2.2,600.0);
  ro=vec3(pathXY(zc),zc);
  vec3 ahead=vec3(pathXY(zc+3.0),zc+3.0);
  fw=normalize(ahead-ro);
  fw.x+=${drag===""?"0.0":"uDrag.x*0.35"};fw.y+=${dragP===""?"0.0":"-uDrag.y*0.2"};fw=normalize(fw);`}
  vec3 rt=normalize(cross(vec3(0.0,1.0,0.0),fw)),up=cross(fw,rt);
- ${state.camMode==="orbit"?"":`float bank=clamp((pathXY(ro.z+1.5).x-pathXY(ro.z-1.5).x)*0.35,-0.7,0.7);
+ ${state.camMode==="orbit"?"":state.turnMode==="turns"
+  ?`float tdir=mod(floor((uTime*TravelSpeed*2.2)/turnSeg()),2.0)<1.0?1.0:-1.0;
+ float bank=sin(3.14159*turnPhase(uTime*TravelSpeed*2.2))*Drift*0.85*tdir;`
+  :`float bank=clamp((pathXY(ro.z+1.5).x-pathXY(ro.z-1.5).x)*0.35*(0.5+Drift*1.5),-0.9,0.9);
  float cb=cos(bank),sb=sin(bank);
  vec3 rt2=rt*cb+up*sb;up=up*cb-rt*sb;rt=rt2;`}
  vec3 rd=normalize(uv.x*rt+uv.y*up+Focal*fw);
@@ -346,7 +374,8 @@ const MACROS=[
  ["FUSION",v=>{vals.CombineK=0.05+v*1.0;vals.OffsetBX=1.7-v*1.7;vals.Aperture=0.2+v*0.75;}],
  ["COLOR",v=>{vals.HueA=v;vals.HueB=(v+0.38)%1;}],
  ["CAMERA",v=>{vals.CamDist=6.2-v*3.4;vals.OrbitSpeed=(v-0.5)*0.7;vals.Focal=1.1+v*0.9;
-   vals.TravelSpeed=0.15+v*1.9;vals.TurnAmt=v*1.25;}],
+   vals.TravelSpeed=0.15+v*1.9;vals.TurnAmt=v*1.25;
+   vals.Drift=0.15+v*0.7;vals.TurnSnap=0.85-v*0.6;}],
  ["GLOW",v=>{vals.Glow=v*1.1;vals.Fresnel=0.2+v*1.1;vals.Exposure=0.8+v*0.7;vals.Spec=0.2+v;}]
 ];
 const macroVals={};MACROS.forEach(m=>macroVals[m[0]]=0.5);
@@ -376,15 +405,15 @@ const PRESETS=[
  ["Hall run",{shapeA:"torus",filterA1:"twist",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
    branchB:true,combine:"smoothUnion",matMode:0,camMode:"hall",turnMode:"sway",
    macros:{FORM:.55,WARP:.6,FUSION:.55,COLOR:.55,CAMERA:.55,GLOW:.6},
-   vals:{SizeA:.72,ParamA:.3,SizeB:.78,ParamB:.3,GateGap:3.4,TravelSpeed:.9,TurnAmt:.45,HueA:.55,HueB:.93}},"Travel"],
+   vals:{SizeA:.62,ParamA:.3,SizeB:.66,ParamB:.3,GateGap:3.4,TravelSpeed:.9,TurnAmt:.45,HueA:.55,HueB:.93}},"Travel"],
  ["Ring hall",{shapeA:"torus",filterA1:"rotate",filterA2:"none",shapeB:"torus",filterB:"twist",
    branchB:true,combine:"union",matMode:0,camMode:"hall",turnMode:"straight",
    macros:{FORM:.6,WARP:.55,FUSION:.5,COLOR:.62,CAMERA:.62,GLOW:.7},
-   vals:{SizeA:.68,ParamA:.25,SizeB:.68,ParamB:.22,GateGap:2.6,TravelSpeed:1.15,TurnAmt:.3,HueA:.62,HueB:0}},"Travel"],
+   vals:{SizeA:.6,ParamA:.25,SizeB:.6,ParamB:.22,GateGap:2.6,TravelSpeed:1.15,TurnAmt:.3,HueA:.62,HueB:0}},"Travel"],
  ["Blob hall",{shapeA:"sphere",filterA1:"displace",filterA2:"none",shapeB:"gyroid",filterB:"none",
    branchB:true,combine:"smoothUnion",matMode:0,camMode:"hall",turnMode:"sway",
    macros:{FORM:.65,WARP:.6,FUSION:.6,COLOR:.35,CAMERA:.5,GLOW:.6},
-   vals:{SizeA:.75,ParamA:.45,SizeB:.72,ParamB:.4,GateGap:4.0,TravelSpeed:.8,TurnAmt:.45,HueA:.35,HueB:.73}},"Travel"],
+   vals:{SizeA:.65,ParamA:.45,SizeB:.62,ParamB:.4,GateGap:4.0,TravelSpeed:.8,TurnAmt:.45,HueA:.35,HueB:.73}},"Travel"],
  ["Box travel spiral",{shapeA:"box",filterA1:"none",filterA2:"none",shapeB:"boxFrame",filterB:"rotate",
    branchB:true,combine:"union",matMode:0,camMode:"boxTravel",turnMode:"spiral",
    macros:{FORM:.5,WARP:.55,FUSION:.55,COLOR:.08,CAMERA:.6,GLOW:.55},
@@ -404,7 +433,7 @@ const PRESETS=[
  ["Hard turns",{shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
    branchB:true,combine:"smoothUnion",matMode:0,camMode:"hall",turnMode:"turns",
    macros:{FORM:.6,WARP:.55,FUSION:.55,COLOR:.78,CAMERA:.5,GLOW:.65},
-   vals:{SizeA:.7,ParamA:.3,SizeB:.75,GateGap:4.2,TravelSpeed:.75,TurnAmt:.6,HueA:.78,HueB:.16}},"Travel"]
+   vals:{SizeA:.62,ParamA:.3,SizeB:.66,GateGap:4.2,TravelSpeed:.75,TurnAmt:1.0,Drift:.55,TurnSnap:.75,HueA:.78,HueB:.16}},"Travel"]
 ];
 /* ===== UI ===== */
 const $=id=>document.getElementById(id);
@@ -493,7 +522,7 @@ $("randomize").onclick=()=>{
 $("randomizeA").onclick=()=>{
  state.shapeA=pick(SHAPES.slice(0,9));
  state.filterA1=pick(FILTERS);state.filterA2=pick(FILTERS);
- vals.SizeA=state.camMode==="orbit"?rnd(0.6,1.3):state.camMode==="hall"?rnd(0.55,0.85):rnd(0.95,1.4);
+ vals.SizeA=state.camMode==="orbit"?rnd(0.6,1.3):state.camMode==="hall"?rnd(0.5,0.72):rnd(0.95,1.4);
  vals.ParamA=rnd(0.05,0.8);vals.FilterAmtA=rnd(-0.9,0.9);vals.Filter2AmtA=rnd(-0.6,0.6);
  vals.HueA=Math.random();
  syncFine();refreshChips();recompile();
@@ -506,7 +535,7 @@ $("randomizeB").onclick=()=>{
  vals.SizeB=rnd(0.45,1.35);vals.ParamB=rnd(0.05,0.8);
  vals.FilterAmtB=rnd(-0.9,0.9);
  if(state.camMode==="orbit"){vals.OffsetBX=rnd(-1.4,1.4);vals.OffsetBY=rnd(-0.8,0.8);}
- else if(state.camMode==="hall"){vals.GateGap=rnd(2.6,4.6);vals.SizeB=rnd(0.55,0.85);}
+ else if(state.camMode==="hall"){vals.GateGap=rnd(2.6,4.6);vals.SizeB=rnd(0.5,0.72);}
  else{vals.GateGap=rnd(2.4,5.0);vals.Aperture=rnd(0.45,0.85);vals.SizeB=rnd(0.85,1.35);}
  vals.HueB=Math.random();
  syncFine();refreshChips();recompile();

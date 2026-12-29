@@ -172,3 +172,13 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
   mode-aware. Web frozen /v0.6/, dll dist/HoloRay-v1.4-resolume.zip.
   Note: ffgl/dump-data.js embeds web core - regenerate it from
   index.html before dumping data (stale dump shipped old presets once).
+
+## v0.7 web / DLL v1.5 (2026-12-29, his feedback)
+- Hall camera smacked objects: hall widened (walls 3.6, columns 2.65,
+  sculptures at +-1.5, lowered, preset/random sizes down).
+- Hard Turns now real 90-degree corners: scene rotates around camera
+  through corner (sceneQ transform), travel continues on new heading,
+  alternating direction. TurnAmt>=0.72 = full 90.
+- New knobs Drift (slide+bank through turns, sway bank scale) and
+  TurnSnap (robotic snap vs smooth sweep: corner window + easing).
+  CAMERA macro drives both. 29 fine knobs; param indices changed again.
