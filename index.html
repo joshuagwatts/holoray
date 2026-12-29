@@ -42,9 +42,10 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  font-size:11.5px;line-height:1.5;color:#c9d4e8}
 .slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
 </style></head><body>
-<header><h1><b>HoloRay</b> <span class="sub">v0.11</span></h1>
+<header><h1><b>HoloRay</b> <span class="sub">v0.12</span></h1>
 <div class="sub">raymarch instrument → Resolume · drag preview to orbit<br>
 versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--acc)">latest</a> ·
+<a href="https://joshuagwatts.github.io/holoray/v0.12/" style="color:var(--mut)">v0.12</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.11/" style="color:var(--mut)">v0.11</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.10/" style="color:var(--mut)">v0.10</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.9/" style="color:var(--mut)">v0.9</a> ·
@@ -62,7 +63,10 @@ versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--a
 <div class="chips" id="chipsCam" style="margin:10px 0 0"></div>
 <div class="chips" id="chipsTurn" style="margin:8px 0 0"></div></div>
 
-<h2>Presets — one tap</h2>
+<h2>Presets — one tap, mix one of each</h2>
+<div class="chips" id="presetMode" style="margin:0 0 8px">
+ <button id="pmPart" class="on">Tap applies that part only</button>
+ <button id="pmWhole">Whole look</button></div>
 <div class="rail" id="presets"></div>
 <div class="row">
  <button class="big" id="randomize">🎲 Randomize</button>
@@ -648,17 +652,45 @@ MACROS.forEach(([name,apply])=>{
 });
 function syncMacros(){MACROS.forEach(([name])=>{$("m_"+name).value=macroVals[name];
  $("mo_"+name).textContent=Math.round(macroVals[name]*100);});}
-function applyPreset(pr){
- Object.assign(state,{shapeA:"sphere",filterA1:"none",filterA2:"none",shapeB:"sphere",
-  filterB:"none",combine:"smoothUnion",branchB:true,matMode:0,texMode:0,maskMode:0,
-  camMode:"orbit",turnMode:"sway"});
- Object.keys(pr).forEach(k=>{if(k!=="vals"&&k!=="macros")state[k]=pr[k];});
- PARAMS.forEach(p=>vals[p[0]]=p[2]);MACROS.forEach(m=>macroVals[m[0]]=0.5);
- if(pr.macros)Object.assign(macroVals,pr.macros);
- MACROS.forEach(([n,fn])=>fn(macroVals[n]));
- if(pr.vals)Object.assign(vals,pr.vals);
+let presetPartOnly=true;
+const PARTS={
+ Orbit:{state:["shapeA","filterA1","filterA2","shapeB","filterB","combine","branchB"],
+  macros:["FORM","WARP","FUSION"],
+  vals:["SizeA","ParamA","SizeB","ParamB","OffsetBX","OffsetBY","FilterAmtA",
+        "Filter2AmtA","FilterAmtB","CombineK","Aperture"]},
+ Travel:{state:["camMode","turnMode"],macros:["CAMERA"],
+  vals:["GateGap","TravelSpeed","TurnAmt","Drift","TurnSnap","Aperture",
+        "CamDist","CamHeight","Focal"]},
+ Material:{state:["matMode","texMode","maskMode"],macros:["COLOR","GLOW"],
+  vals:["HueA","HueB","Roughness","IriAmt","SSSAmt","TexScale","TexAmt",
+        "Spec","Fresnel","Glow","Exposure"]}};
+function applyPreset(pr,group){
+ const part=presetPartOnly&&group&&PARTS[group];
+ if(!part){
+  Object.assign(state,{shapeA:"sphere",filterA1:"none",filterA2:"none",shapeB:"sphere",
+   filterB:"none",combine:"smoothUnion",branchB:true,matMode:0,texMode:0,maskMode:0,
+   camMode:"orbit",turnMode:"sway"});
+  Object.keys(pr).forEach(k=>{if(k!=="vals"&&k!=="macros")state[k]=pr[k];});
+  PARAMS.forEach(p=>vals[p[0]]=p[2]);MACROS.forEach(m=>macroVals[m[0]]=0.5);
+  if(pr.macros)Object.assign(macroVals,pr.macros);
+  MACROS.forEach(([n,fn])=>fn(macroVals[n]));
+  if(pr.vals)Object.assign(vals,pr.vals);
+ }else{
+  /* mix one of each: an Orbit preset sets shapes only, Travel sets the
+     camera only, Material sets shading only — the rest stays yours */
+  part.state.forEach(k=>{if(k in pr)state[k]=pr[k];});
+  if(group==="Orbit"&&!("branchB" in pr))state.branchB=true;
+  if(pr.macros)part.macros.forEach(n=>{
+   if(n in pr.macros){macroVals[n]=pr.macros[n];
+    MACROS.find(m=>m[0]===n)[1](macroVals[n]);}});
+  if(pr.vals)part.vals.forEach(k=>{if(k in pr.vals)vals[k]=pr.vals[k];});
+ }
  syncMacros();syncFine();refreshChips();recompile();
 }
+$("pmPart").onclick=()=>{presetPartOnly=true;
+ $("pmPart").classList.add("on");$("pmWhole").classList.remove("on");};
+$("pmWhole").onclick=()=>{presetPartOnly=false;
+ $("pmWhole").classList.add("on");$("pmPart").classList.remove("on");};
 let lastGroup="";
 PRESETS.forEach(([name,pr,group])=>{
  if(group&&group!==lastGroup){lastGroup=group;
@@ -667,7 +699,7 @@ PRESETS.forEach(([name,pr,group])=>{
   $("presets").append(lab);}
  const b=document.createElement("button");b.textContent=name;
  b.onclick=()=>{document.querySelectorAll("#presets button").forEach(x=>x.classList.toggle("on",x===b));
-  applyPreset(pr);};$("presets").append(b);});
+  applyPreset(pr,group);};$("presets").append(b);});
 // randomize / mutate
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const rnd=(a,b)=>a+Math.random()*(b-a);
