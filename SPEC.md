@@ -190,3 +190,13 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
   (camPos/headingAngle, cornerPhase), travel continues on new heading,
   next corner ahead. Drift = slide+bank through corner, TurnSnap =
   corner radius+easing (robotic tight vs smooth wide). Works Hall+Box.
+
+## v0.9 web / DLL v1.7 (2026-12-29, his ask: SSS/metallic/iridescent/textures)
+- Materials: Basic / Clip / Metallic (env reflection) / Iridescent
+  (thin-film fresnel palette) / SSS (wrap diffuse + backlight).
+  GGX specular + env fresnel for all.
+- Textures: Noise(fbm) / Voronoi / Stripes / Marble / Checker, driving
+  Color mask / Roughness mask / Glow mask / Displacement (real SDF
+  displacement). Knobs Roughness, IriAmt, SSSAmt, TexScale, TexAmt.
+- Showcase presets: Chrome cathedral, Oil slick, Jade glow, Circuit
+  hall. 18 presets, 34 fine knobs.

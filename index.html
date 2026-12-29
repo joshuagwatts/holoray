@@ -42,9 +42,10 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  font-size:11.5px;line-height:1.5;color:#c9d4e8}
 .slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
 </style></head><body>
-<header><h1><b>HoloRay</b> <span class="sub">v0.8</span></h1>
+<header><h1><b>HoloRay</b> <span class="sub">v0.9</span></h1>
 <div class="sub">raymarch instrument → Resolume · drag preview to orbit<br>
 versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--acc)">latest</a> ·
+<a href="https://joshuagwatts.github.io/holoray/v0.9/" style="color:var(--mut)">v0.9</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.8/" style="color:var(--mut)">v0.8</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.7/" style="color:var(--mut)">v0.7</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.6/" style="color:var(--mut)">v0.6</a> ·
@@ -100,7 +101,9 @@ versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--a
  <div data-params="SizeB,ParamB,OffsetBX,OffsetBY,FilterAmtB,CombineK,Aperture,GateGap"></div></div></details>
 <details><summary>Material <span id="sumMat"></span></summary><div class="sec">
  <div class="chips" id="chipsMat"></div>
- <div data-params="HueA,HueB,Spec,Fresnel,Glow"></div></div></details>
+ <div class="sub">Texture</div><div class="chips" id="chipsTex"></div>
+ <div class="sub">Texture drives</div><div class="chips" id="chipsMask"></div>
+ <div data-params="HueA,HueB,Roughness,IriAmt,SSSAmt,TexScale,TexAmt,Spec,Fresnel,Glow"></div></div></details>
 <details><summary>Camera · light · quality</summary><div class="sec">
  <div data-params="TravelSpeed,TurnAmt,Drift,TurnSnap,GateGap,CamDist,CamHeight,OrbitSpeed,Focal,LightAngle,Exposure,Steps,Shadow"></div></div></details>
 
@@ -133,12 +136,18 @@ const PARAMS=[ // name,label,default,min,max
  ["Steps","Quality steps",96,24,160],["Shadow","Shadow 0/1",1,0,1],
  ["TravelSpeed","Travel speed",0.8,0,3],["TurnAmt","Turn amount",0.7,0,1.6],
  ["GateGap","Bay spacing",3.2,1.2,7],["Aperture","Doorway opening",0.55,0,1.6],
- ["Drift","Drift",0.35,0,1],["TurnSnap","Turn snap",0.6,0,1]];
+ ["Drift","Drift",0.35,0,1],["TurnSnap","Turn snap",0.6,0,1],
+ ["Roughness","Roughness",0.35,0,1],["IriAmt","Iridescence",0.7,0,1.5],
+ ["SSSAmt","SSS amount",0.7,0,1.5],["TexScale","Texture scale",1.6,0.2,6],
+ ["TexAmt","Texture amount",0.4,0,1]];
 const CAMMODES=["orbit","hall","boxTravel"];
 const TURNMODES=["straight","sway","spiral","turns"];
+const MATMODES=["Basic","Clip","Metallic","Iridescent","SSS"];
+const TEXMODES=["None","Noise","Voronoi","Stripes","Marble","Checker"];
+const MASKMODES=["Color mask","Roughness mask","Glow mask","Displacement"];
 const state={shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"sphere",
  filterB:"none",combine:"smoothUnion",branchB:true,matMode:0,
- camMode:"orbit",turnMode:"sway"};
+ camMode:"orbit",turnMode:"sway",texMode:0,maskMode:0};
 const vals={};PARAMS.forEach(p=>vals[p[0]]=p[2]);
 
 function shapeGLSL(shape,p,size,param){
@@ -166,11 +175,34 @@ function filterGLSL(filter,amt,p){
   case "displace":return{post:`d+=sin(${p}.x*3.1+uTime*1.3)*sin(${p}.y*2.7)*sin(${p}.z*3.4)*${amt}*0.16;`};
  }return{};
 }
+function texGLSL(){
+ const sel=["0.5","fbm3(p)","1.0-voro3(p)","0.5+0.5*sin((p.x+p.y)*6.2831)",
+  "0.5+0.5*sin(p.x*3.0+fbm3(p)*9.0)",
+  "mod(floor(p.x)+floor(p.y)+floor(p.z),2.0)"][state.texMode];
+ return `float hash13(vec3 p){p=fract(p*0.3183099+vec3(0.1,0.17,0.13));p*=17.0;
+ return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float vnoise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+ return mix(mix(mix(hash13(i),hash13(i+vec3(1,0,0)),f.x),
+  mix(hash13(i+vec3(0,1,0)),hash13(i+vec3(1,1,0)),f.x),f.y),
+  mix(mix(hash13(i+vec3(0,0,1)),hash13(i+vec3(1,0,1)),f.x),
+  mix(hash13(i+vec3(0,1,1)),hash13(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm3(vec3 p){float a=0.5,s=0.0;
+ for(int i=0;i<4;i++){s+=a*vnoise3(p);p*=2.03;a*=0.5;}return s;}
+float voro3(vec3 p){vec3 i=floor(p),f=fract(p);float d=8.0;
+ for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){
+  vec3 g=vec3(float(x),float(y),float(z));
+  vec3 o=vec3(hash13(i+g),hash13(i+g+19.1),hash13(i+g+7.7));
+  d=min(d,length(g+o-f));}
+ return clamp(d,0.0,1.0);}
+float texField(vec3 p){return ${sel};}`;
+}
 function branchGLSL(fn,shape,size,param,filters,offset){
- let pre=offset?"p-=vec3(OffsetBX,OffsetBY,0.0);\n":"",post="",scale=1;
+ let pre=(offset?"p-=vec3(OffsetBX,OffsetBY,0.0);\n":"")+"vec3 p0=p;\n",post="",scale=1;
  filters.forEach(f=>{const g=filterGLSL(f[0],f[1],"p");
   if(g.pre)pre+=g.pre+"\n";if(g.post)post+=g.post+"\n";if(g.scale)scale*=g.scale;});
- return `float ${fn}(vec3 p){\n${pre}float d=${shapeGLSL(shape,"p",size,param)};\n${post}return d*${scale.toFixed(3)};\n}`;
+ const disp=(state.texMode>0&&state.maskMode===3)
+  ?"d-=(texField(p0*TexScale)-0.5)*TexAmt*0.35;\n":"";
+ return `float ${fn}(vec3 p){\n${pre}float d=${shapeGLSL(shape,"p",size,param)};\n${post}${disp}return d*${scale.toFixed(3)};\n}`;
 }
 function combineGLSL(da,db){
  switch(state.combine){
@@ -366,6 +398,7 @@ float bulbDE(vec3 pos,float power){vec3 z=pos;float dr=1.0,r=0.0;
   z=zr*vec3(sin(th)*cos(ph),sin(th)*sin(ph),cos(th))+pos;}
  return 0.5*log(max(r,1e-6))*r/max(dr,1e-6);}
 ${clipFn}
+${texGLSL()}
 ${branchGLSL("sdfA",state.shapeA,"SizeA","ParamA",[[state.filterA1,"FilterAmtA"],[state.filterA2,"Filter2AmtA"]],false)}
 ${state.branchB?branchGLSL("sdfB",state.shapeB,"SizeB","ParamB",[[state.filterB,"FilterAmtB"]],state.camMode==="orbit"):""}
 ${mapSceneGLSL()}
@@ -419,17 +452,44 @@ vec3 render(vec2 frag){
   vec3 p=ro+rd*hit.x;vec3 n=calcNormal(p);
   ${state.camMode==="orbit"?"":"if(dot(n,-rd)<0.0)n=-n;"}
   vec3 base=mix(hsv(HueA,0.72,0.95),hsv(HueB,0.78,0.95),clamp(hit.y,0.0,1.0));
-  if(${state.matMode}.0>0.5)base=sampleClip(p,n);
+  if(${state.matMode}==1)base=sampleClip(p,n);
+  float tex=texField(p*TexScale);
+  float rough=Roughness;vec3 emis=vec3(0.0);
+  ${state.texMode>0?`if(${state.maskMode}==0)base=mix(base,hsv(HueB,0.82,0.95),tex*TexAmt);
+  if(${state.maskMode}==1)rough=mix(rough,1.0,tex*TexAmt);
+  if(${state.maskMode}==2)emis=hsv(HueB,0.85,1.0)*pow(tex,2.0)*TexAmt*2.4;`:""}
   vec3 ld=${state.camMode==="orbit"
    ?"normalize(vec3(sin(LightAngle),0.75,cos(LightAngle)))"
    :"normalize(ro+vec3(0.0,0.8,0.0)-p)"};
-  float dif=clamp(dot(n,ld),0.0,1.0);
+  float wrap=${state.matMode}==4?SSSAmt*0.65:0.0;
+  float dif=clamp((dot(n,ld)+wrap)/(1.0+wrap),0.0,1.0);
   float sh=${state.camMode==="orbit"?"Shadow>0.5?softShadow(p+n*0.02,ld):1.0":"1.0"};
   float ao=${state.camMode==="orbit"?"calcAO(p,n)":"mix(1.0,calcAO(p,n),0.45)"};
   vec3 hv=normalize(ld-rd);
-  float spe=pow(clamp(dot(n,hv),0.0,1.0),42.0)*Spec;
-  float fre=pow(1.0-clamp(dot(n,-rd),0.0,1.0),3.0)*Fresnel;
-  col=base*(0.14+0.95*dif*sh)*ao+spe*sh+fre*hsv(HueB,0.55,1.0);
+  float ndv=clamp(dot(n,-rd),0.0,1.0);
+  float fres=pow(1.0-ndv,5.0);
+  float alpha=max(rough*rough,0.02);
+  float ndh=clamp(dot(n,hv),0.0,1.0);
+  float ggx=alpha*alpha/(3.14159*pow(ndh*ndh*(alpha*alpha-1.0)+1.0,2.0));
+  float spe=ggx*Spec*0.25*(0.04+0.96*fres);
+  vec3 R=reflect(rd,n);
+  vec3 env=(mix(vec3(0.02,0.02,0.05),hsv(HueB,0.55,0.85),smoothstep(-0.4,0.9,R.y))
+   +pow(max(R.y,0.0),8.0)*0.55)*(1.0-rough*0.75);
+  vec3 iri=0.5+0.5*cos(6.2831*(fres*2.4*IriAmt+tex*0.35+vec3(0.0,0.33,0.67)));
+  float back=pow(clamp(dot(rd,-ld),0.0,1.0),3.0);
+  if(${state.matMode}==2){
+   col=base*(env*1.7+spe*sh*2.0)+base*dif*0.08*ao;
+  }else if(${state.matMode}==3){
+   col=base*(0.14+0.95*dif*sh)*ao+iri*(fres*1.5+0.22)*IriAmt+spe*sh;
+  }else if(${state.matMode}==4){
+   col=base*(0.22+0.9*dif*sh)*ao
+    +hsv(HueA,0.85,1.0)*back*SSSAmt*0.9
+    +base*fres*0.45;
+  }else{
+   col=base*(0.14+0.95*dif*sh)*ao+spe*sh
+    +env*fres*Fresnel*0.6+pow(1.0-ndv,3.0)*Fresnel*0.35*hsv(HueB,0.55,1.0);
+  }
+  col+=emis;
   col=mix(col,bg,1.0-exp(-0.028*hit.x*hit.x));
  }
  col*=Exposure;
@@ -507,7 +567,23 @@ const PRESETS=[
  ["Hard turns",{shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
    branchB:true,combine:"smoothUnion",matMode:0,camMode:"hall",turnMode:"turns",
    macros:{FORM:.6,WARP:.55,FUSION:.55,COLOR:.78,CAMERA:.5,GLOW:.65},
-   vals:{SizeA:.62,ParamA:.3,SizeB:.66,GateGap:4.2,TravelSpeed:.75,TurnAmt:1.0,Drift:.55,TurnSnap:.75,HueA:.78,HueB:.16}},"Travel"]
+   vals:{SizeA:.62,ParamA:.3,SizeB:.66,GateGap:4.2,TravelSpeed:.75,TurnAmt:1.0,Drift:.55,TurnSnap:.75,HueA:.78,HueB:.16}},"Travel"],
+ ["Chrome cathedral",{shapeA:"boxFrame",filterA1:"repeat",filterA2:"none",branchB:false,
+   matMode:2,texMode:2,maskMode:1,
+   macros:{FORM:.55,WARP:.5,COLOR:.6,CAMERA:.5,GLOW:.5},
+   vals:{SizeA:.8,ParamA:.3,Roughness:.18,TexScale:2.2,TexAmt:.65,HueA:.6,HueB:.85,CamDist:4.4}},"Material"],
+ ["Oil slick",{shapeA:"torus",filterA1:"twist",filterA2:"mirror",shapeB:"sphere",filterB:"none",
+   branchB:true,combine:"smoothUnion",matMode:3,texMode:4,maskMode:0,
+   macros:{FORM:.55,WARP:.6,FUSION:.6,COLOR:.75,CAMERA:.5,GLOW:.55},
+   vals:{SizeA:1.0,ParamA:.35,SizeB:.6,IriAmt:1.1,TexScale:1.4,TexAmt:.5,HueA:.75,HueB:.45}},"Material"],
+ ["Jade glow",{shapeA:"sphere",filterA1:"displace",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
+   branchB:true,combine:"smoothUnion",matMode:4,texMode:1,maskMode:3,
+   macros:{FORM:.6,WARP:.55,FUSION:.55,COLOR:.38,CAMERA:.45,GLOW:.6},
+   vals:{SizeA:.95,ParamA:.4,SizeB:.7,SSSAmt:1.1,TexScale:2.0,TexAmt:.55,HueA:.38,HueB:.55}},"Material"],
+ ["Circuit hall",{shapeA:"boxFrame",filterA1:"twist",filterA2:"none",shapeB:"octahedron",filterB:"rotate",
+   branchB:true,combine:"union",matMode:2,texMode:3,maskMode:2,camMode:"hall",turnMode:"sway",
+   macros:{FORM:.55,WARP:.55,FUSION:.5,COLOR:.55,CAMERA:.55,GLOW:.65},
+   vals:{SizeA:.6,ParamA:.3,SizeB:.64,Roughness:.25,TexScale:3.0,TexAmt:.8,GateGap:3.4,TravelSpeed:.9,TurnAmt:.45,HueA:.55,HueB:.93}},"Material"]
 ];
 /* ===== UI ===== */
 const $=id=>document.getElementById(id);
@@ -525,7 +601,9 @@ function refreshChips(){
  chips("chipsShapeA",SHAPES,"shapeA");chips("chipsFilterA1",FILTERS,"filterA1");
  chips("chipsFilterA2",FILTERS,"filterA2");chips("chipsShapeB",SHAPES,"shapeB");
  chips("chipsFilterB",FILTERS,"filterB");chips("chipsCombine",COMBINES,"combine");
- chips("chipsMat",[0,1],"matMode",["basicMat color","clip texture"]);
+ chips("chipsMat",[0,1,2,3,4],"matMode",MATMODES);
+ chips("chipsTex",[0,1,2,3,4,5],"texMode",TEXMODES);
+ chips("chipsMask",[0,1,2,3],"maskMode",MASKMODES);
  chips("chipsCam",CAMMODES,"camMode",["◉ Orbit","➤ Hall","▦ Box Travel"]);
  chips("chipsTurn",TURNMODES,"turnMode",["Straight","Sway","Spiral","Hard Turns"]);
  $("chipsTurn").style.display=state.camMode==="orbit"?"none":"flex";
@@ -563,7 +641,7 @@ function syncMacros(){MACROS.forEach(([name])=>{$("m_"+name).value=macroVals[nam
  $("mo_"+name).textContent=Math.round(macroVals[name]*100);});}
 function applyPreset(pr){
  Object.assign(state,{shapeA:"sphere",filterA1:"none",filterA2:"none",shapeB:"sphere",
-  filterB:"none",combine:"smoothUnion",branchB:true,matMode:0,
+  filterB:"none",combine:"smoothUnion",branchB:true,matMode:0,texMode:0,maskMode:0,
   camMode:"orbit",turnMode:"sway"});
  Object.keys(pr).forEach(k=>{if(k!=="vals"&&k!=="macros")state[k]=pr[k];});
  PARAMS.forEach(p=>vals[p[0]]=p[2]);MACROS.forEach(m=>macroVals[m[0]]=0.5);
@@ -587,7 +665,9 @@ const rnd=(a,b)=>a+Math.random()*(b-a);
 $("randomize").onclick=()=>{
  applyPreset({shapeA:pick(SHAPES.slice(0,9)),filterA1:pick(FILTERS.slice(1)),
   filterA2:pick(FILTERS),shapeB:pick(SHAPES.slice(0,8)),filterB:pick(FILTERS),
-  combine:pick(COMBINES),branchB:Math.random()<0.85,matMode:Math.random()<0.2?1:0,
+  combine:pick(COMBINES),branchB:Math.random()<0.85,
+  matMode:pick([0,0,0,1,2,3,4]),texMode:pick([0,0,1,2,3,4,5]),
+  maskMode:pick([0,1,2,3]),
   camMode:pick(["orbit","orbit","orbit","hall","boxTravel"]),turnMode:pick(TURNMODES),
   macros:{FORM:rnd(.3,.75),WARP:rnd(.25,.8),FUSION:rnd(.4,.9),COLOR:Math.random(),
    CAMERA:rnd(.35,.7),GLOW:rnd(.25,.75)},
@@ -689,7 +769,7 @@ function recompile(){
  $("code").textContent=buildGLSL("isf");
  $("chain").innerHTML=`<b>${state.shapeA}</b> → ${state.filterA1} → ${state.filterA2}`+
   (state.branchB?` ⊕ <b>${state.shapeB}</b> → ${state.filterB} via <b>${state.combine}</b>`:"")+
-  ` → <b>${state.matMode?"clip texture":"basicMat"}</b> → `+
+  ` → <b>${MATMODES[state.matMode]}</b>${state.texMode?" + "+TEXMODES[state.texMode]+" "+MASKMODES[state.maskMode]:""} → `+
   (state.camMode==="orbit"?"raymarchRender3d"
    :state.camMode==="hall"
      ?`<b>HALL</b> · ${state.turnMode} · sculptures between columns`
@@ -697,7 +777,7 @@ function recompile(){
  $("sumA").textContent=state.shapeA;
  $("sumWarp").textContent=state.filterA1+" / "+state.filterA2;
  $("sumB").textContent=state.branchB?state.shapeB+" · "+state.combine:"off";
- $("sumMat").textContent=state.matMode?"clip texture":"color";
+ $("sumMat").textContent=MATMODES[state.matMode]+(state.texMode?" · "+TEXMODES[state.texMode]:"");
 }
 function frame(now){
  requestAnimationFrame(frame);if(!prog)return;
