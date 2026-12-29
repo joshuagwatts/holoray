@@ -182,3 +182,11 @@ Never a wall of 23 sliders again (v0-lab-bench.html kept as the anti-example).
 - New knobs Drift (slide+bank through turns, sway bank scale) and
   TurnSnap (robotic snap vs smooth sweep: corner window + easing).
   CAMERA macro drives both. 29 fine knobs; param indices changed again.
+
+## v0.8 web / DLL v1.6 (2026-12-29, his verdict on v1.5 turns)
+- v1.5 hard turns rotated scene+camera together = visual nudge only.
+  Rebuilt as real staircase geometry: corridor arms along alternating
+  axes (segP/segD), actual corner/intersection, camera arcs around it
+  (camPos/headingAngle, cornerPhase), travel continues on new heading,
+  next corner ahead. Drift = slide+bank through corner, TurnSnap =
+  corner radius+easing (robotic tight vs smooth wide). Works Hall+Box.

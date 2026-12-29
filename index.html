@@ -42,9 +42,10 @@ pre{background:#0e0e14;border-radius:12px;padding:12px;overflow:auto;max-height:
  font-size:11.5px;line-height:1.5;color:#c9d4e8}
 .slotrow{display:flex;gap:9px}.slotrow>*{flex:1}
 </style></head><body>
-<header><h1><b>HoloRay</b> <span class="sub">v0.7</span></h1>
+<header><h1><b>HoloRay</b> <span class="sub">v0.8</span></h1>
 <div class="sub">raymarch instrument → Resolume · drag preview to orbit<br>
 versions: <a href="https://joshuagwatts.github.io/holoray/" style="color:var(--acc)">latest</a> ·
+<a href="https://joshuagwatts.github.io/holoray/v0.8/" style="color:var(--mut)">v0.8</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.7/" style="color:var(--mut)">v0.7</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.6/" style="color:var(--mut)">v0.6</a> ·
 <a href="https://joshuagwatts.github.io/holoray/v0.5/" style="color:var(--mut)">v0.5</a> ·
@@ -180,31 +181,49 @@ function combineGLSL(da,db){
   default:return `float da=${da},db=${db};float h=clamp(0.5+0.5*(db-da)/CombineK,0.0,1.0);return vec2(mix(db,da,h)-CombineK*h*(1.0-h),1.0-h);`;
  }
 }
+function combineExpr(da,db){
+ switch(state.combine){
+  case "union":return `(${da}<${db}?vec2(${da},0.0):vec2(${db},1.0))`;
+  case "subtract":return `vec2(max(${da},-(${db})),0.0)`;
+  case "intersect":return `vec2(max(${da},${db}),${da}>${db}?0.0:1.0)`;
+  case "smoothSubtract":return `vec2(mix(${da},-(${db}),clamp(0.5-0.5*((${da})+(${db}))/CombineK,0.0,1.0))+CombineK*clamp(0.5-0.5*((${da})+(${db}))/CombineK,0.0,1.0)*(1.0-clamp(0.5-0.5*((${da})+(${db}))/CombineK,0.0,1.0)),0.0)`;
+  default:return `vec2(mix(${db},${da},clamp(0.5+0.5*((${db})-(${da}))/CombineK,0.0,1.0))-CombineK*clamp(0.5+0.5*((${db})-(${da}))/CombineK,0.0,1.0)*(1.0-clamp(0.5+0.5*((${db})-(${da}))/CombineK,0.0,1.0)),1.0-clamp(0.5+0.5*((${db})-(${da}))/CombineK,0.0,1.0))`;
+ }
+}
 function pathGLSL(){
  const bend=`vec3 sceneQ(vec3 p){vec3 q=p;q.xy-=pathXY(p.z);return q;}`;
  switch(state.turnMode){
   case "straight":return `vec2 pathXY(float z){return vec2(0.0);}\n${bend}`;
   case "spiral":return `vec2 pathXY(float z){return vec2(sin(z*0.45),cos(z*0.45))*TurnAmt*0.85;}\n${bend}`;
   case "turns":return `vec2 pathXY(float z){return vec2(0.0);}
-float turnSeg(){return max(GateGap*3.0,4.0);}
-float turnPhase(float s){float win=mix(0.45,0.07,TurnSnap);
- return smoothstep(1.0-win,1.0,fract(s/turnSeg()));}
-float turnAngle(float s){
- float k=floor(s/turnSeg());
- float ss=turnPhase(s);
- ss=mix(ss,ss*ss*(3.0-2.0*ss),TurnSnap);
- float a=1.5707963*ss*min(TurnAmt*1.4,1.0);
- return mod(k,2.0)<1.0?a:1.5707963*min(TurnAmt*1.4,1.0)-a;}
-vec3 sceneQ(vec3 p){
- float s=uTime*TravelSpeed*2.2;
- float sm=mod(s,turnSeg()*2.0);
- float a=turnAngle(s);
- vec3 d=p-vec3(0.0,0.0,sm);
- float c=cos(a),sn=sin(a);
- vec3 q=vec3(c*d.x-sn*d.z,d.y,sn*d.x+c*d.z);
- q.z+=sm;
- q.x+=sin(3.14159*turnPhase(s))*Drift*0.9;
- return q;}`;
+float segL(){return max(GateGap*3.0,4.0);}
+vec3 segP(float j){float m=floor(j*0.5);float L=segL();
+ return mod(j,2.0)<1.0?vec3(m*L,0.0,m*L):vec3(m*L,0.0,(m+1.0)*L);}
+vec3 segD(float j){return mod(j,2.0)<1.0?vec3(0.0,0.0,1.0):vec3(1.0,0.0,0.0);}
+float turnR(){return max(mix(0.45,0.07,TurnSnap)*segL()*0.5,0.05);}
+float cornerPhase(float s){float L=segL();float kc=floor(s/L+0.5);
+ return smoothstep(-turnR(),turnR(),s-kc*L);}
+float turnEase(float ss){return mix(ss,ss*ss*(3.0-2.0*ss),TurnSnap);}
+float headingAngle(float s){float L=segL();float k=floor(s/L);
+ float kc=floor(s/L+0.5);float scale=min(TurnAmt*1.4,1.0);
+ if(abs(s-kc*L)<turnR()){
+  float base=mod(kc-1.0,2.0)<1.0?0.0:1.5707963;
+  float dir=mod(kc-1.0,2.0)<1.0?1.0:-1.0;
+  return base+dir*1.5707963*turnEase(cornerPhase(s))*scale;}
+ return (mod(k,2.0)<1.0?0.0:1.5707963)*scale;}
+vec3 camPos(float s){float L=segL();float k=floor(s/L);float f=s-k*L;
+ float kc=floor(s/L+0.5);float r=turnR();vec3 pos;
+ if(abs(s-kc*L)<r){
+  vec3 corner=segP(kc);vec3 d0=segD(kc-1.0);vec3 d1=segD(kc);
+  vec3 C=corner-d0*r+d1*r;
+  float dir=mod(kc-1.0,2.0)<1.0?1.0:-1.0;
+  float a=dir*1.5707963*turnEase(cornerPhase(s))*min(TurnAmt*1.4,1.0);
+  vec3 v=-d1*r;float c=cos(a),sn=sin(a);
+  pos=C+vec3(c*v.x+sn*v.z,0.0,-sn*v.x+c*v.z);
+ }else pos=segP(k)+segD(k)*f;
+ float ha=headingAngle(s);
+ pos+=vec3(cos(ha),0.0,-sin(ha))*sin(3.14159*cornerPhase(s))*Drift*0.9;
+ return pos;}`;
   default:return `vec2 pathXY(float z){return vec2(sin(z*0.32),cos(z*0.24)*0.6)*TurnAmt;}\n${bend}`;
  }
 }
@@ -216,6 +235,60 @@ function mapSceneGLSL(){
  // Box Travel: discrete ROOMS repeating down the path, room = any Shape A
  // shell with a doorway carved through it, Shape B = sculpture in each room.
  // "Box" is the room concept, not a literal box. Path bends everything.
+ if(state.turnMode==="turns"){
+  // Real staircase: corridor arms along alternating axes, actual corner.
+  const segHead=`${pathGLSL()}
+vec2 mapScene(vec3 p){
+ float s=mod(uTime*TravelSpeed*2.2,segL()*2.0);
+ float k0=floor(s/segL());
+ float archU=-100.0;vec2 solid=vec2(100.0,0.35);
+ for(int i=-1;i<3;i++){
+  float j=k0+float(i);vec3 rel=p-segP(j);vec3 dj=segD(j);
+  float u=dot(rel,dj);
+  float v=dot(rel,vec3(dj.z,0.0,-dj.x));
+  float y=p.y;
+  float cz=mod(u,GateGap)-GateGap*0.5;
+  float clip=max(-u,u-segL());`;
+  if(state.camMode==="boxTravel"){
+   const room=state.branchB
+    ?`vec2 seg=${combineExpr("d","dg")};`
+    :`vec2 seg=vec2(d,0.0);`;
+   return segHead+`
+  vec3 r=vec3(v,y,cz);
+  float d=abs(sdfA(r))-0.05;
+  float hole=Aperture-length(r.xy);
+  float hh=clamp(0.5+0.5*(d-hole)/max(CombineK,0.05),0.0,1.0);
+  d=mix(hole,d,hh)+max(CombineK,0.05)*hh*(1.0-hh);
+  ${state.branchB?`float dg=sdfB(r);
+  float hole2=Aperture-length(r.xy);
+  float h2=clamp(0.5+0.5*(dg-hole2)/max(CombineK,0.05),0.0,1.0);
+  dg=mix(hole2,dg,h2)+max(CombineK,0.05)*h2*(1.0-h2);`:""}
+  ${room}
+  seg.x=max(seg.x,clip);
+  if(seg.x<solid.x)solid=seg;
+ }
+ return solid;
+}`;
+  }
+  return segHead+`
+  float arch=min(y+1.55,min((2.7-0.22*v*v)-y,3.6-abs(v)));
+  arch=min(arch,min(u+3.6,segL()+3.6-u));
+  archU=max(archU,arch);
+  vec3 c=vec3(abs(v)-2.65,y,cz);
+  float col=min(sdBox(c,vec3(0.34,2.6,0.34)),
+   min(sdBox(vec3(c.x,y-1.55,c.z),vec3(0.52,0.22,0.52)),
+       sdBox(vec3(c.x,y+1.35,c.z),vec3(0.5,0.2,0.5))));
+  float side=mod(floor(u/GateGap)+j,2.0)<1.0?-1.5:1.5;
+  float da=sdfA(vec3(v-side,y+0.55,cz));
+  float db=${state.branchB?"sdfB(vec3(v+side,y+0.55,cz))":"100.0"};
+  col=max(col,clip);da=max(da,clip);db=max(db,clip);
+  if(col<solid.x)solid=vec2(col,0.35);
+  if(da<solid.x)solid=vec2(da,0.0);
+  if(db<solid.x)solid=vec2(db,1.0);
+ }
+ return archU<solid.x?vec2(archU,0.35):solid;
+}`;
+ }
  if(state.camMode==="boxTravel"){
   const room=state.branchB
    ?`float dg=sdfB(r);
@@ -313,11 +386,10 @@ vec3 render(vec2 frag){
  ro=vec3(sin(ang)*CamDist,CamHeight${dragP},cos(ang)*CamDist);
  fw=normalize(-ro);`
   :state.turnMode==="turns"
-  ?`float s=uTime*TravelSpeed*2.2;
- float sm=mod(s,turnSeg()*2.0);
- float ta=turnAngle(s);
- ro=vec3(0.0,0.0,sm);
- fw=vec3(sin(ta),0.0,cos(ta));`
+  ?`float s=mod(uTime*TravelSpeed*2.2,segL()*2.0);
+ ro=camPos(s);
+ float ha=headingAngle(s);
+ fw=vec3(sin(ha),0.0,cos(ha));`
   :`float zc=mod(uTime*TravelSpeed*2.2,600.0);
  ro=vec3(pathXY(zc),zc);
  vec3 ahead=vec3(pathXY(zc+3.0),zc+3.0);
@@ -325,8 +397,10 @@ vec3 render(vec2 frag){
  fw.x+=${drag===""?"0.0":"uDrag.x*0.35"};fw.y+=${dragP===""?"0.0":"-uDrag.y*0.2"};fw=normalize(fw);`}
  vec3 rt=normalize(cross(vec3(0.0,1.0,0.0),fw)),up=cross(fw,rt);
  ${state.camMode==="orbit"?"":state.turnMode==="turns"
-  ?`float tdir=mod(floor((uTime*TravelSpeed*2.2)/turnSeg()),2.0)<1.0?1.0:-1.0;
- float bank=sin(3.14159*turnPhase(uTime*TravelSpeed*2.2))*Drift*0.85*tdir;`
+  ?`float bs=mod(uTime*TravelSpeed*2.2,segL()*2.0);
+ float bkc=floor(bs/segL()+0.5);
+ float tdir=mod(bkc-1.0,2.0)<1.0?1.0:-1.0;
+ float bank=sin(3.14159*cornerPhase(bs))*Drift*0.85*tdir;`
   :`float bank=clamp((pathXY(ro.z+1.5).x-pathXY(ro.z-1.5).x)*0.35*(0.5+Drift*1.5),-0.9,0.9);
  float cb=cos(bank),sb=sin(bank);
  vec3 rt2=rt*cb+up*sb;up=up*cb-rt*sb;rt=rt2;`}
